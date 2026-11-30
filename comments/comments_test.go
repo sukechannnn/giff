@@ -201,3 +201,64 @@ func TestNextForeverWaitsForAComment(t *testing.T) {
 		t.Errorf("next() printed %q, stderr %q; want the comment and no timeout", stdout.String(), stderr.String())
 	}
 }
+
+func TestMapLine(t *testing.T) {
+	// 2 lines added after line 3, line 10 changed into 3 lines, lines 20-21
+	// removed
+	hunks := parseHunks("@@ -3,0 +4,2 @@\n+a\n+b\n@@ -10 +12,3 @@\n-x\n+1\n+2\n+3\n@@ -20,2 +23,0 @@\n-y\n-z\n")
+	for _, tt := range []struct{ line, want int }{
+		{1, 1}, {3, 3}, {4, 6}, {9, 11}, {10, 12}, {11, 15}, {19, 23}, {20, 23}, {21, 23}, {22, 24},
+	} {
+		if got := mapLine(hunks, tt.line); got != tt.want {
+			t.Errorf("mapLine(%d) = %d, want %d", tt.line, got, tt.want)
+		}
+	}
+}
+
+func TestRelocateFollowsTheLines(t *testing.T) {
+	repo := t.TempDir()
+	t.Setenv("GIFF_COMMENTS_DIR", filepath.Join(t.TempDir(), "comments"))
+	file := filepath.Join(repo, "a.txt")
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lineOf := func() (int, int) {
+		t.Helper()
+		f, err := Read(repo)
+		if err != nil || len(f.Comments) != 1 {
+			t.Fatalf("Read() = %v, %v", f, err)
+		}
+		return f.Comments[0].StartLine, f.Comments[0].EndLine
+	}
+
+	write("one\ntwo\nthree\nfour\n")
+	if _, err := Add(repo, Comment{Path: "a.txt", StartLine: 3, EndLine: 4, View: "unstaged diff", Question: "why?"}); err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := Relocate(repo); moved || err != nil {
+		t.Fatalf("Relocate() of an unchanged file = %v, %v", moved, err)
+	}
+
+	// Two lines added above, then one of them removed again
+	write("zero\nzero\none\ntwo\nthree\nfour\n")
+	if moved, err := Relocate(repo, "a.txt"); !moved || err != nil {
+		t.Fatalf("Relocate() = %v, %v; want the comment moved", moved, err)
+	}
+	if start, end := lineOf(); start != 5 || end != 6 {
+		t.Errorf("lines = %d-%d, want 5-6", start, end)
+	}
+	write("zero\none\ntwo\nthree\nfour\n")
+	Relocate(repo)
+	if start, end := lineOf(); start != 4 || end != 5 {
+		t.Errorf("lines = %d-%d, want 4-5", start, end)
+	}
+
+	// Only the snapshot of the file as it is now is kept
+	dir, _ := snapshotDir(repo)
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("%d snapshots kept, want 1", len(entries))
+	}
+}

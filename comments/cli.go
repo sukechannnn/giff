@@ -152,6 +152,8 @@ type commentJSON struct {
 }
 
 func list(repoRoot string, asJSON, all bool, stdout, stderr io.Writer) int {
+	// The lines of the comments, where they are now
+	Relocate(repoRoot)
 	f, err := Read(repoRoot)
 	if err != nil {
 		fmt.Fprintln(stderr, "giff comment:", err)
@@ -193,6 +195,17 @@ func next(repoRoot string, wait time.Duration, stdout, stderr io.Writer) int {
 			return 1
 		}
 		if n != nil {
+			// Its lines, where they are now
+			if moved, _ := Relocate(repoRoot, n.Path); moved {
+				if f, err := Read(repoRoot); err == nil {
+					for _, c := range f.Comments {
+						if c.ID == n.ID {
+							n = &c
+							break
+						}
+					}
+				}
+			}
 			data, _ := json.Marshal(commentJSON{Comment: *n, Repo: canonicalRoot(repoRoot)})
 			fmt.Fprintln(stdout, string(data))
 			return 0

@@ -46,7 +46,11 @@ type Comment struct {
 	// Answer is the latest answer, "" while the question waits for one
 	Answer string `json:"answer,omitempty"`
 	// Thread is the whole exchange, the comment first
-	Thread     []Message  `json:"thread"`
+	Thread []Message `json:"thread"`
+	// Snapshot names the file as it was when the lines of the comment were
+	// last worked out, to find them again once the file has changed; "" for
+	// a comment on a commit of the Git log
+	Snapshot   string     `json:"snapshot,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	AnsweredAt *time.Time `json:"answeredAt,omitempty"`
 }
@@ -244,6 +248,7 @@ func Add(repoRoot string, n Comment) (Comment, error) {
 	n.Answer = ""
 	n.AnsweredAt = nil
 	n.Thread = []Message{{From: FromYou, Text: n.Question, At: n.CreatedAt}}
+	n.Snapshot = snapshotNow(repoRoot, n)
 	err := Update(repoRoot, func(f *File) error {
 		f.Comments = append(f.Comments, n)
 		return nil
@@ -314,6 +319,7 @@ func Reply(repoRoot, id, text string) error {
 
 // Remove deletes the comment id
 func Remove(repoRoot, id string) error {
+	defer removeUnusedSnapshots(repoRoot)
 	return Update(repoRoot, func(f *File) error {
 		for i := range f.Comments {
 			if f.Comments[i].ID == id {
@@ -328,6 +334,7 @@ func Remove(repoRoot, id string) error {
 // RemoveIf deletes the comments drop picks, and returns how many
 func RemoveIf(repoRoot string, drop func(Comment) bool) (int, error) {
 	removed := 0
+	defer removeUnusedSnapshots(repoRoot)
 	err := Update(repoRoot, func(f *File) error {
 		kept := f.Comments[:0]
 		for _, n := range f.Comments {

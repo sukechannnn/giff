@@ -2,6 +2,7 @@ package ui
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -171,9 +172,31 @@ func rowFileLines(ctx *DiffViewContext) []int {
 	return lines
 }
 
+// commentFileMods is when the file of each path was last looked at for
+// comments to move, by repository and path
+var commentFileMods = map[string]time.Time{}
+
+// relocateComments moves the comments on the file at path to where their
+// lines are now, when the file has changed since it was last looked at
+func relocateComments(repoRoot, path string) {
+	info, err := os.Stat(filepath.Join(repoRoot, path))
+	if err != nil {
+		return
+	}
+	key := repoRoot + "\x00" + path
+	if commentFileMods[key].Equal(info.ModTime()) {
+		return
+	}
+	commentFileMods[key] = info.ModTime()
+	comments.Relocate(repoRoot, path)
+}
+
 // commentRows maps the row that shows the last line of each comment on the
 // file shown to the comments
 func commentRows(ctx *DiffViewContext) map[int][]comments.Comment {
+	if len(commentsOf(ctx.repoRoot)) > 0 {
+		relocateComments(ctx.repoRoot, *ctx.currentFile)
+	}
 	var mine []comments.Comment
 	for _, c := range commentsOf(ctx.repoRoot) {
 		if c.Path == *ctx.currentFile {
