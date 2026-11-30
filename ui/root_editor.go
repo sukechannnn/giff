@@ -21,7 +21,7 @@ var preferUnstagedSection bool = false
 // globalStatusView defined globally
 var globalStatusView *tview.TextView
 var fileListKeyMessage = "a:stage  A:stage file  d:discard  C-a:stage all  u:undo  C-r:redo  C-k:commit  C-j:amend  Tab:file  gg/G:top/end  H/L:dir  s:split  w:ws  /:grep  !:hide  C-f:filter  v:editor  c:code  C-l:log  pr:PR diff  b:branch  I:comments  t:terminal  Y:copy  C-e/C-y:scroll  Enter:switch  q:quit"
-var diffViewKeyMessage = "a:stage lines  d:discard lines  A:stage file  u:undo  C-r:redo  V:select  g/G:top/end  /:search  ]/[:word  go:definition  C-o:back  i:ask Claude/open comment  I:chat/comments  e:fold  s:split  w:ws  y:yank  Y:copy path  f:whole file  pr:PR diff  b:branch  C-f:filter  C-e/C-y:scroll  Esc:back  q:quit"
+var diffViewKeyMessage = "a:stage lines  d:discard lines  A:stage file  u:undo  C-r:redo  V:select  g/G:top/end  /:search  ]/[:word  go:definition  C-o/C-i:back/forward  i:ask Claude/open comment  I:chat/comments  e:fold  s:split  w:ws  y:yank  Y:copy path  f:whole file  pr:PR diff  b:branch  C-f:filter  C-e/C-y:scroll  Esc:back  q:quit"
 
 // restoreStatusFunc is called to restore the default status message (set by SetupRootEditor)
 var restoreStatusFunc func()
@@ -1151,17 +1151,11 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	var cursorBeforeBrowser int
 	var splitBeforeBrowser bool
 
-	// Where 'go' jumped from, for Ctrl+O to go back to: a file and row of the
-	// file view, or the diff the file view was opened from
-	type jumpPoint struct {
-		path     string
-		row      int
-		fileView bool
-	}
-	var jumpHistory []jumpPoint
+	// Where 'go' jumped from, for Ctrl+O to go back to and Ctrl+I forward
+	// again: rows of the diffs and of the file view
+	var jumps jumpList
 
 	exitFileBrowser := func() {
-		jumpHistory = nil
 		isFileBrowserMode = false
 		browserRoot = repoRoot
 		// The browser's grep hit whole files, which mean nothing to the diffs.
@@ -1234,7 +1228,6 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	// With a target path, the directories leading to it are opened, it is
 	// selected, and its content is shown with the cursor on line (1-based).
 	enterFileBrowser := func(target string, line int) {
-		jumpHistory = nil
 		browserRoot = repoRoot
 		allFiles, err := git.GetAllTrackedFiles(repoRoot)
 		if err != nil {
@@ -1436,31 +1429,105 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	}
 	fileListKeyContext.showComments = func() { showComments(diffViewContext) }
 
-	// 'go' shows a definition, remembering where it was pressed
-	diffViewContext.jumpTo = func(loc git.Location) {
-		var from jumpPoint
-		if isFileBrowserMode {
-			from = jumpPoint{path: currentFile, row: cursorY, fileView: true}
+	// selectDiffEntry shows the diff of the file at path in the diff pane:
+	// the one of status, or with "" the unstaged one before the staged one,
+	// as it is the file as it is now. It returns false when the list has no
+	// such file.
+	selectDiffEntry := func(path, status string) bool {
+		found := -1
+		for i, entry := range fileList {
+			if entry.IsDirectory || entry.Path != path || (status != "" && entry.StageStatus != status) {
+				continue
+			}
+			if found < 0 || (status == "" && fileList[found].StageStatus == "staged") {
+				found = i
+			}
 		}
+		if found < 0 {
+			return false
+		}
+		currentSelection = found
+		updateFileListView()
+		updateSelectedFileDiff()
+		return true
+	}
+	jumpPointNow := func() jumpPoint {
+		return jumpPoint{path: currentFile, status: currentStatus, row: cursorY, fileView: isFileBrowserMode}
+	}
+	diffViewContext.jumpPointNow = jumpPointNow
+	diffViewContext.recordJump = func(from jumpPoint) { jumps.record(from) }
+	// showJumpPoint shows p again, false when its file is gone from the diffs
+	showJumpPoint := func(p jumpPoint) bool {
+		if p.fileView {
+			showInFileView(p.path, p.row+1)
+			return isFileBrowserMode && currentFile == p.path
+		}
+		if isFileBrowserMode {
+			exitFileBrowser()
+		}
+		if (currentFile != p.path || currentStatus != p.status) && !selectDiffEntry(p.path, p.status) {
+			return false
+		}
+		showDiffRow(diffViewContext, p.row)
+		return true
+	}
+
+	// 'go' shows a definition, remembering where it was pressed: in the
+	// diffs when they show it, in the file view otherwise
+	diffViewContext.diffHasFile = func(path string) bool {
+		for _, entry := range fileList {
+			if !entry.IsDirectory && entry.Path == path {
+				return !isFileBrowserMode
+			}
+		}
+		return false
+	}
+	diffViewContext.jumpInDiff = func(loc git.Location) bool {
+		if isFileBrowserMode {
+			return false
+		}
+		from := jumpPointNow()
+		if currentFile != loc.Path && !selectDiffEntry(loc.Path, "") {
+			return false
+		}
+		if !showLineInDiff(diffViewContext, loc.Line) {
+			showJumpPoint(from)
+			return false
+		}
+		jumps.record(from)
+		return true
+	}
+	diffViewContext.jumpTo = func(loc git.Location) {
+		from := jumpPointNow()
 		showInFileView(loc.Path, loc.Line)
 		if isFileBrowserMode && currentFile == loc.Path {
-			jumpHistory = append(jumpHistory, from)
+			jumps.record(from)
 		}
 	}
 
-	// Ctrl+O goes back to where the last 'go' was pressed
+	// Ctrl+O goes back to where the last 'go' was pressed, and Ctrl+I
+	// forward again
 	diffViewContext.jumpBack = func() bool {
-		if len(jumpHistory) == 0 {
-			return false
+		for {
+			to, ok := jumps.goBack(jumpPointNow())
+			if !ok {
+				return false
+			}
+			if showJumpPoint(to) {
+				return true
+			}
 		}
-		back := jumpHistory[len(jumpHistory)-1]
-		jumpHistory = jumpHistory[:len(jumpHistory)-1]
-		if !back.fileView {
-			exitFileBrowser()
-			return true
+	}
+	diffViewContext.jumpForward = func() bool {
+		for {
+			to, ok := jumps.goForward(jumpPointNow())
+			if !ok {
+				return false
+			}
+			if showJumpPoint(to) {
+				return true
+			}
 		}
-		showInFileView(back.path, back.row+1)
-		return true
 	}
 
 	// If an external file path was supplied (outside the repo), bootstrap the

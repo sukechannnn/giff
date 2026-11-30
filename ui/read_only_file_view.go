@@ -47,14 +47,9 @@ func setupReadOnlyFileView(s readOnlyFileViewState) func() {
 	splitBefore := false
 	cursorBefore := 0
 
-	// Where 'go' was pressed, for Ctrl+O to go back to: a row of a whole
-	// file, or of the diff
-	type jumpPoint struct {
-		path     string
-		row      int
-		fileView bool
-	}
-	var history []jumpPoint
+	// Where 'go' was pressed, for Ctrl+O to go back to and Ctrl+I forward
+	// again: rows of the diffs and of whole files
+	var jumps jumpList
 
 	clearSearch := func() {
 		*s.searchQuery = ""
@@ -67,7 +62,6 @@ func setupReadOnlyFileView(s readOnlyFileViewState) func() {
 			return
 		}
 		on = false
-		history = nil
 		clearSearch()
 		s.diffView.SetTitle(diffTitle)
 		ctx.viewUpdater = updaterBefore
@@ -158,25 +152,94 @@ func setupReadOnlyFileView(s readOnlyFileViewState) func() {
 		}
 	}
 
+	// selectDiffEntry shows the diff of the file at path in the diff pane,
+	// false when the list has no such file
+	selectDiffEntry := func(path string) bool {
+		for i, entry := range *s.fileList {
+			if entry.IsDirectory || entry.Path != path {
+				continue
+			}
+			*s.selection = i
+			s.updateFileListView()
+			s.updateSelectedFileDiff()
+			if *ctx.isSplitView {
+				s.app.SetFocus(ctx.splitViewFlex)
+			} else {
+				s.app.SetFocus(s.diffView)
+			}
+			return true
+		}
+		return false
+	}
+	jumpPointNow := func() jumpPoint {
+		return jumpPoint{path: *ctx.currentFile, row: *ctx.cursorY, fileView: on}
+	}
+	ctx.jumpPointNow = jumpPointNow
+	ctx.recordJump = func(from jumpPoint) { jumps.record(from) }
+	// showJumpPoint shows p again, false when its file is gone
+	showJumpPoint := func(p jumpPoint) bool {
+		if p.fileView {
+			return show(p.path, p.row+1)
+		}
+		backToDiff()
+		if *ctx.currentFile != p.path && !selectDiffEntry(p.path) {
+			return false
+		}
+		showDiffRow(ctx, p.row)
+		return true
+	}
+
+	ctx.diffHasFile = func(path string) bool {
+		for _, entry := range *s.fileList {
+			if !entry.IsDirectory && entry.Path == path {
+				return !on
+			}
+		}
+		return false
+	}
+	ctx.jumpInDiff = func(loc git.Location) bool {
+		if on {
+			return false
+		}
+		from := jumpPointNow()
+		if *ctx.currentFile != loc.Path && !selectDiffEntry(loc.Path) {
+			return false
+		}
+		if !showLineInDiff(ctx, loc.Line) {
+			showJumpPoint(from)
+			return false
+		}
+		jumps.record(from)
+		return true
+	}
 	ctx.jumpTo = func(loc git.Location) {
-		from := jumpPoint{path: *ctx.currentFile, row: *ctx.cursorY, fileView: on}
+		from := jumpPointNow()
 		if show(loc.Path, loc.Line) {
-			history = append(history, from)
+			jumps.record(from)
 		}
 	}
 
 	ctx.jumpBack = func() bool {
-		if len(history) == 0 {
-			return false
+		for {
+			to, ok := jumps.goBack(jumpPointNow())
+			if !ok {
+				return false
+			}
+			if showJumpPoint(to) {
+				return true
+			}
 		}
-		back := history[len(history)-1]
-		history = history[:len(history)-1]
-		if back.fileView {
-			show(back.path, back.row+1)
-		} else {
-			backToDiff()
+	}
+	ctx.jumpForward = func() bool {
+		for {
+			to, ok := jumps.goForward(jumpPointNow())
+			if !ok {
+				return false
+			}
+			if showJumpPoint(to) {
+				return true
+			}
 		}
-		return true
 	}
 
 	return backToDiff

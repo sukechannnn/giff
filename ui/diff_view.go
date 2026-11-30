@@ -112,6 +112,20 @@ type DiffViewContext struct {
 	// Both are nil where there is no file view.
 	jumpTo   func(loc git.Location)
 	jumpBack func() bool // false when there is nowhere to go back to
+	// jumpForward goes forward again after jumpBack, as Ctrl+I in Vim; false
+	// when there is nowhere to go forward to
+	jumpForward func() bool
+	// jumpInDiff, if non-nil, shows loc in the diffs, that of its file when
+	// it is another one's, remembering where it was called from; false when
+	// the diffs do not show loc
+	jumpInDiff func(loc git.Location) bool
+	// jumpPointNow tells where the cursor is, and recordJump remembers a
+	// place for Ctrl+O to go back to: the moves that leap, such as n and G,
+	// are jumps too, as in Vim
+	jumpPointNow func() jumpPoint
+	recordJump   func(from jumpPoint)
+	// diffHasFile reports whether the file at path has a diff to jump into
+	diffHasFile func(path string) bool
 
 	// commentView, if non-nil, names what the pane shows, for the comments left
 	// with 'i': "unstaged diff", "PR diff"...
@@ -316,6 +330,12 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 				// Confirm search
 				*ctx.searchQuery = *ctx.searchInput
 				*ctx.isSearchMode = false
+				// Ctrl+O goes back to where the search was started
+				if ctx.jumpPointNow != nil && *ctx.cursorY != *ctx.searchCursorYBeforeSearch {
+					from := ctx.jumpPointNow()
+					from.row = *ctx.searchCursorYBeforeSearch
+					ctx.recordJump(from)
+				}
 				if ctx.viewUpdater != nil {
 					ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
 				}
@@ -449,6 +469,13 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 				ctx.updateGlobalStatus("No jump to go back from", "tomato")
 			}
 			return nil
+		case tcell.KeyCtrlI:
+			// Ctrl+I: forward again after Ctrl+O, where the terminal tells
+			// it from Tab
+			if ctx.jumpForward == nil || !ctx.jumpForward() {
+				ctx.updateGlobalStatus("No jump to go forward to", "tomato")
+			}
+			return nil
 		case tcell.KeyCtrlE:
 			// Ctrl+E: scroll down one line (cursor follows when at top)
 			scrollKeepingWordCursor(ctx, 1)
@@ -559,6 +586,7 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 				now := time.Now()
 				if *ctx.gPressed && now.Sub(*ctx.lastGTime) < 500*time.Millisecond {
 					// gg -> go to top
+					defer recordJumpFrom(ctx)()
 					*ctx.cursorY = 0
 					if *ctx.isSelecting {
 						*ctx.selectEnd = *ctx.cursorY
@@ -574,6 +602,7 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 				}
 				return nil
 			case 'G': // Shift+G -> go to bottom
+				defer recordJumpFrom(ctx)()
 				// The display line count, folds included, or the file's lines
 				*ctx.cursorY = max(viewRowCount(ctx)-1, 0)
 				if *ctx.isSelecting {
@@ -808,6 +837,7 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 				if keyRune(event) == 'N' {
 					direction = -1
 				}
+				defer recordJumpFrom(ctx)()
 				switch {
 				case wordCursorActive(ctx):
 					nextWordMatch(ctx, direction)

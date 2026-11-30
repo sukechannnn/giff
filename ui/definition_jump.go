@@ -56,16 +56,34 @@ func jumpToDefinition(ctx *DiffViewContext) {
 		ctx.updateGlobalStatus("No definition of "+tview.Escape(word)+" found", "tomato")
 		return
 	}
+	// From a diff, the definitions the diffs show come first: the others
+	// are only looked at when there is none
+	if !inFileView(ctx) && ctx.diffHasFile != nil {
+		var inDiffs []git.Location
+		for _, d := range defs {
+			if ctx.diffHasFile(d.Path) {
+				inDiffs = append(inDiffs, d)
+			}
+		}
+		if len(inDiffs) > 0 {
+			defs = inDiffs
+		}
+	}
 	sortDefinitions(defs, *ctx.currentFile)
 
 	// On a definition already, the others are what is wanted
 	here := -1
-	if inFileView(ctx) {
-		for i, d := range defs {
-			if d.Path == *ctx.currentFile && d.Line == *ctx.cursorY+1 {
-				here = i
-				break
-			}
+	cursorLine := *ctx.cursorY + 1
+	if !inFileView(ctx) {
+		cursorLine = 0
+		if lines := rowFileLines(ctx); *ctx.cursorY < len(lines) {
+			cursorLine = lines[*ctx.cursorY]
+		}
+	}
+	for i, d := range defs {
+		if d.Path == *ctx.currentFile && d.Line == cursorLine {
+			here = i
+			break
 		}
 	}
 	switch {
@@ -148,12 +166,17 @@ func sortDefinitions(defs []git.Location, currentFile string) {
 	sort.SliceStable(defs, func(i, j int) bool { return rank(defs[i]) < rank(defs[j]) })
 }
 
-// showDefinition shows d with the word cursor on the word it defines
+// showDefinition shows d with the word cursor on the word it defines: in the
+// diffs when it is called from one that shows d, in the file view otherwise
 func showDefinition(ctx *DiffViewContext, d git.Location, word string) {
-	ctx.jumpTo(d)
-	if *ctx.currentFile != d.Path || !inFileView(ctx) {
-		// The file could not be opened, and the status says why
-		return
+	fromDiff := !inFileView(ctx)
+	inDiff := fromDiff && ctx.jumpInDiff != nil && ctx.jumpInDiff(d)
+	if !inDiff {
+		ctx.jumpTo(d)
+		if *ctx.currentFile != d.Path || !inFileView(ctx) {
+			// The file could not be opened, and the status says why
+			return
+		}
 	}
 	row := *ctx.cursorY
 	span := wordSpan{start: -1, end: -1, text: word}
@@ -165,8 +188,12 @@ func showDefinition(ctx *DiffViewContext, d git.Location, word string) {
 	}
 	selectWord(ctx, row, span)
 	if ctx.setGlobalStatusText != nil {
-		ctx.setGlobalStatusText(fmt.Sprintf("[white]%s:%d[-]  C-o:back  go:definition  n/N:next/prev match  Esc:cancel",
-			tview.Escape(d.Path), d.Line))
+		where := ""
+		if fromDiff && !inDiff {
+			where = "  [gold]not in the diff: shown in the whole file[-]"
+		}
+		ctx.setGlobalStatusText(fmt.Sprintf("[white]%s:%d[-]%s  C-o:back  C-i:forward  go:definition  n/N:next/prev match  Esc:cancel",
+			tview.Escape(d.Path), d.Line, where))
 	}
 }
 

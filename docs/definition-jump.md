@@ -3,8 +3,11 @@
 [日本語](./definition-jump.ja.md)
 
 Put the word cursor on a name with `]` / `[`, then press `go`. giff shows where
-the name is defined in the file view, and `Ctrl+O` goes back to where `go` was
-pressed. When there are several definitions, a list with a preview of their
+the name is defined. From a diff, a definition in a file with changes is shown
+in the diff of that file, opening the fold that hides it, and any other in the
+file view, which the status bar says. `Ctrl+O` goes back to where `go` was
+pressed and `Ctrl+I` forward again (`Ctrl+I` only in a terminal that tells it
+from `Tab`). When there are several definitions, a list with a preview of their
 code comes up to pick one from (`j` / `k` to select, `Enter` to open, `Esc` to
 cancel). It works in the PR diff (`pr`) too, as its files are those of the
 branch checked out.

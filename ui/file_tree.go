@@ -964,6 +964,38 @@ func applyFileFilter(ctx *FileListKeyContext) {
 	showNarrowingStatus(ctx)
 }
 
+// jumpFromFileList goes back to where 'go' was pressed, or with direction >
+// 0 forward again, and moves the focus to the diff pane, where that is
+func jumpFromFileList(ctx *FileListKeyContext, direction int) {
+	dctx := ctx.diffViewContext
+	if dctx == nil {
+		return
+	}
+	jump, none := dctx.jumpBack, "No jump to go back from"
+	if direction > 0 {
+		jump, none = dctx.jumpForward, "No jump to go forward to"
+	}
+	// The place shows with the cursor of the diff pane on it
+	*ctx.leftPaneFocused = false
+	if jump == nil || !jump() {
+		*ctx.leftPaneFocused = true
+		if ctx.updateGlobalStatus != nil {
+			ctx.updateGlobalStatus(none, "tomato")
+		}
+		return
+	}
+	restoreStatus(ctx.restoreStatus)
+	ctx.updateFileListView()
+	if dctx.viewUpdater != nil {
+		dctx.viewUpdater.UpdateWithCursor(*dctx.currentDiffText, *dctx.cursorY)
+	}
+	if *ctx.isSplitView {
+		ctx.app.SetFocus(ctx.splitViewFlex)
+	} else {
+		ctx.app.SetFocus(ctx.diffView)
+	}
+}
+
 // SetupFileListKeyBindings sets up key bindings for file list view
 func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 	ctx.fileListView.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
@@ -1115,6 +1147,14 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 			return nil
 		case tcell.KeyRight:
 			handleFileListRight(ctx)
+			return nil
+		case tcell.KeyCtrlO:
+			// Ctrl+O: back to where go was pressed, in the diff pane
+			jumpFromFileList(ctx, -1)
+			return nil
+		case tcell.KeyCtrlI:
+			// Ctrl+I: forward again, where the terminal tells it from Tab
+			jumpFromFileList(ctx, 1)
 			return nil
 		case tcell.KeyTab:
 			moveFileListToFile(ctx, 1)
