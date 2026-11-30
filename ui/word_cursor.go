@@ -218,6 +218,7 @@ func selectWord(ctx *DiffViewContext, row int, word wordSpan) {
 	ctx.wordFile = *ctx.currentFile
 
 	*ctx.searchQuery = ctx.word.text
+	markLocalSearch(ctx)
 	*ctx.searchMatches = findSearchMatches(*ctx.currentDiffText, *ctx.isSplitView, ctx.foldState, *ctx.currentFile, ctx.repoRoot, ctx.word.text)
 	*ctx.searchMatchIndex = -1
 	for i, m := range *ctx.searchMatches {
@@ -291,9 +292,7 @@ func scrollKeepingWordCursor(ctx *DiffViewContext, direction int) {
 // and redraws the pane without them
 func clearWordCursor(ctx *DiffViewContext) {
 	ctx.word = wordSpan{}
-	*ctx.searchQuery = ""
-	*ctx.searchMatches = nil
-	*ctx.searchMatchIndex = -1
+	resetSearch(ctx)
 	if ctx.viewUpdater != nil {
 		ctx.viewUpdater.UpdateWithSelection(*ctx.currentDiffText, *ctx.cursorY, *ctx.selectStart, *ctx.selectEnd, *ctx.isSelecting)
 	}

@@ -122,6 +122,11 @@ type DiffViewContext struct {
 	// redrawComments, if non-nil, draws the pane again when the comments
 	// change, in place of drawing it plainly
 	redrawComments func()
+	// localSearch is what the diff pane itself last searched for, with / or
+	// the word cursor, in the file localSearchFile: it tells that search
+	// from the grep of the file list, even for the same text
+	localSearch     string
+	localSearchFile string
 	// commentOpen is whether the comment on the row commentOpenRow shows
 	// under it, opened with 'i' until the cursor leaves the row
 	commentOpen    bool
@@ -323,10 +328,8 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 				// Cancel search: restore cursor to original position
 				*ctx.isSearchMode = false
 				*ctx.searchInput = ""
-				*ctx.searchQuery = ""
-				*ctx.searchMatches = nil
-				*ctx.searchMatchIndex = -1
 				*ctx.cursorY = *ctx.searchCursorYBeforeSearch
+				resetSearch(ctx)
 				if ctx.viewUpdater != nil {
 					ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
 				}
@@ -393,11 +396,17 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 				clearWordCursor(ctx)
 				return nil
 			}
-			// If search results exist, first Esc clears them
+			// If search results exist, first Esc clears them: a search of the
+			// diff pane first, which leaves the grep of the file list, then
+			// that one
 			if *ctx.searchQuery != "" {
-				*ctx.searchQuery = ""
-				*ctx.searchMatches = nil
-				*ctx.searchMatchIndex = -1
+				if hasLocalSearch(ctx) {
+					resetSearch(ctx)
+				} else {
+					*ctx.searchQuery = ""
+					*ctx.searchMatches = nil
+					*ctx.searchMatchIndex = -1
+				}
 				if ctx.viewUpdater != nil {
 					ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
 				}
@@ -1537,10 +1546,8 @@ func getCursorFileLineNumber(ctx *DiffViewContext) int {
 func performSearch(ctx *DiffViewContext) {
 	query := *ctx.searchInput
 	if query == "" {
-		*ctx.searchQuery = ""
-		*ctx.searchMatches = nil
-		*ctx.searchMatchIndex = -1
 		*ctx.cursorY = *ctx.searchCursorYBeforeSearch
+		resetSearch(ctx)
 		if ctx.viewUpdater != nil {
 			ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
 		}
@@ -1552,6 +1559,7 @@ func performSearch(ctx *DiffViewContext) {
 	*ctx.searchQuery = query
 
 	matches := findSearchMatches(*ctx.currentDiffText, *ctx.isSplitView, ctx.foldState, *ctx.currentFile, ctx.repoRoot, query)
+	defer markLocalSearch(ctx)
 	*ctx.searchMatches = matches
 
 	if len(matches) > 0 {
@@ -1581,8 +1589,52 @@ func performSearch(ctx *DiffViewContext) {
 
 // grepFileWalkEnabled reports whether n/N may cross file boundaries, which only
 // applies while a diff grep narrows the file list to matching files.
+// A search of the diff pane itself, with / or the word cursor, comes first:
+// until it is cleared, n/N stay in the file.
 func grepFileWalkEnabled(ctx *DiffViewContext) bool {
-	return ctx.advanceGrepFile != nil && ctx.diffGrepQuery != nil && *ctx.diffGrepQuery != ""
+	return ctx.advanceGrepFile != nil && ctx.diffGrepQuery != nil && *ctx.diffGrepQuery != "" && !hasLocalSearch(ctx)
+}
+
+// hasLocalSearch reports whether the diff pane searches for something of its
+// own, with / or the word cursor, and not for what the file list greps
+func hasLocalSearch(ctx *DiffViewContext) bool {
+	if *ctx.searchQuery == "" {
+		return false
+	}
+	if ctx.diffGrepQuery == nil || *ctx.searchQuery != *ctx.diffGrepQuery {
+		return true
+	}
+	return ctx.localSearch == *ctx.searchQuery && ctx.localSearchFile == *ctx.currentFile
+}
+
+// markLocalSearch notes that the search of the diff pane is its own
+func markLocalSearch(ctx *DiffViewContext) {
+	ctx.localSearch, ctx.localSearchFile = *ctx.searchQuery, *ctx.currentFile
+}
+
+// resetSearch drops the search of the diff pane: back to what the file list
+// greps while it does, with its matches in the file shown, to no search
+// otherwise
+func resetSearch(ctx *DiffViewContext) {
+	ctx.localSearch, ctx.localSearchFile = "", ""
+	*ctx.searchQuery = ""
+	*ctx.searchMatches = nil
+	*ctx.searchMatchIndex = -1
+	if ctx.diffGrepQuery == nil || *ctx.diffGrepQuery == "" {
+		return
+	}
+	*ctx.searchQuery = *ctx.diffGrepQuery
+	if inFileView(ctx) {
+		*ctx.searchMatches = searchInFileLines(*ctx.currentDiffText, *ctx.searchQuery)
+	} else {
+		*ctx.searchMatches = findSearchMatches(*ctx.currentDiffText, *ctx.isSplitView, ctx.foldState, *ctx.currentFile, ctx.repoRoot, *ctx.searchQuery)
+	}
+	// On the match the cursor is on, or the last one before it
+	for i, m := range *ctx.searchMatches {
+		if m <= *ctx.cursorY {
+			*ctx.searchMatchIndex = i
+		}
+	}
 }
 
 // showSearchPosition reports the current match position in the status bar,
