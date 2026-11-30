@@ -1666,6 +1666,18 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 						if isFileBrowserMode {
 							return
 						}
+						// While another view or a dialog has the keys (the PR
+						// diff, the Git log, a picker, the commit message),
+						// the main view waits: refreshing it can move the
+						// focus to its file list, which is then out of sight,
+						// and the view in front stops answering. The caches
+						// are left as they are, so the refresh comes once the
+						// main view has the keys again.
+						switch app.GetFocus() {
+						case fileListView, diffView, beforeView, afterView, splitViewFlex, unifiedViewFlex:
+						default:
+							return
+						}
 
 						// Save currently selected file and status
 						var currentlySelectedFile string
