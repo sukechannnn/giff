@@ -1333,6 +1333,10 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 					ctx.switchBranch()
 				}
 				return nil
+			case 'o':
+				// The pull request of the branch, in the browser
+				openBranchInBrowser(ctx.app, ctx.repoRoot, ctx.updateGlobalStatus)
+				return nil
 			case 'r':
 				// pr -> pull request diff; a lone r reloads the pull request diff
 				if ctx.openPRDiff != nil && time.Since(ctx.pPressedAt) < 500*time.Millisecond {

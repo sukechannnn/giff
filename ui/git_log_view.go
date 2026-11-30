@@ -1052,6 +1052,10 @@ func (glv *GitLogView) setupLogKeyBindings() {
 		case 'q':
 			glv.quitApplication()
 			return nil
+		case 'o':
+			// The pull request of the branch, in the browser
+			openBranchInBrowser(glv.app, glv.repoRoot, nil)
+			return nil
 		case 'j':
 			if glv.currentLine < len(glv.logEntries)-1 {
 				glv.currentLine++
