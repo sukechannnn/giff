@@ -14,6 +14,10 @@ import (
 // as they are now, as Claude Code answers
 var commentChatRefresh func()
 
+// commentChatDrafts keeps, by comment, the reply left unsent when its chat
+// was closed, for the chat to open with again
+var commentChatDrafts = map[string]string{}
+
 // commentChatCodeMaxLines is how many lines of the code the chat shows above
 // the exchange
 const commentChatCodeMaxLines = 8
@@ -111,7 +115,13 @@ func showCommentChat(ctx *DiffViewContext, id string) {
 	}
 	render()
 
+	input.SetText(commentChatDrafts[id], true)
 	closeChat := func() {
+		if draft := input.GetText(); strings.TrimSpace(draft) != "" {
+			commentChatDrafts[id] = draft
+		} else {
+			delete(commentChatDrafts, id)
+		}
 		commentChatRefresh = nil
 		closeModal(ctx, focus)
 	}
