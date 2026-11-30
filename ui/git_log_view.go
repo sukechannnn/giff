@@ -312,7 +312,7 @@ func (glv *GitLogView) showCommitDetails() {
 		args := append([]string{"show", "--format="}, opts...)
 		args = append(args, commitHash, "--")
 		return append(args, paths...)
-	}, nil, glv.backToLog)
+	}, nil, nil, glv.backToLog)
 	glv.showingCommit = true
 }
 
@@ -328,7 +328,7 @@ func (glv *GitLogView) showCommitDetails() {
 // With workTree, the after side of the diff is the working tree, as in the
 // pull request diff of the branch checked out, so 'f' shows the whole file
 // there and 'go' jumps to a definition.
-func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string, title string, mode string, commentView string, workTree bool, files []FileEntry, diffArgs func(opts []string, paths ...string) []string, reload func() ([]FileEntry, error), onEsc func()) {
+func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string, title string, mode string, commentView string, workTree bool, files []FileEntry, diffArgs func(opts []string, paths ...string) []string, reload func() ([]FileEntry, error), switchBranch func(leave func()), onEsc func()) {
 	// Leaving the view, its diff pane no longer shows the comments
 	var commentPane *DiffViewContext
 	leave := onEsc
@@ -399,6 +399,9 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 	}
 	if workTree {
 		commitStatusMessage = strings.Replace(commitStatusMessage, "  t:terminal", "  f:file  go:definition  t:terminal", 1)
+	}
+	if switchBranch != nil {
+		commitStatusMessage = strings.Replace(commitStatusMessage, "  t:terminal", "  b:branch  t:terminal", 1)
 	}
 	statusView.SetText(commitStatusMessage)
 
@@ -1009,6 +1012,12 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 	}
 	diffViewContext.commentView = func() string { return commentView }
 	commentPane = diffViewContext
+	// 'b' switches branches, leaving this view for that of the branch
+	// switched to
+	if switchBranch != nil {
+		diffViewContext.switchBranch = func() { switchBranch(onEsc) }
+		fileListKeyContext.switchBranch = diffViewContext.switchBranch
+	}
 	fileListKeyContext.showComments = func() { showComments(diffViewContext) }
 
 	// Switch display

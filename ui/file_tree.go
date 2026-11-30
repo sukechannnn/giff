@@ -737,6 +737,7 @@ type FileListKeyContext struct {
 	toggleFileBrowser      func()          // if non-nil, toggles file browser mode
 	showComments           func()          // if non-nil, 'I' lists the comments left with 'i'
 	switchBranch           func()          // if non-nil, 'b' lists the branches to switch to
+	toggleBlame            func()          // if non-nil, Ctrl+B shows or hides the blame of the file browser
 	isFileBrowserMode      *bool           // pointer to file browser mode flag
 	resizeFileList         func(delta int) // resize file list width
 }
@@ -1147,6 +1148,12 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 			return nil
 		case tcell.KeyRight:
 			handleFileListRight(ctx)
+			return nil
+		case tcell.KeyCtrlB:
+			// Ctrl+B: the blame, in the file browser
+			if ctx.toggleBlame != nil {
+				ctx.toggleBlame()
+			}
 			return nil
 		case tcell.KeyCtrlO:
 			// Ctrl+O: back to where go was pressed, in the diff pane

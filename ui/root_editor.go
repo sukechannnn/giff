@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -889,7 +890,11 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	// Pull request diff callback ('pr', shared between diff view and file list):
 	// shows the branch's changes as GitHub does, for when they are already
 	// committed and pushed and no longer show up as local changes
-	openPRDiffFunc := func() {
+	// Set below: switches branches from the view shown over the main one,
+	// and calls then once switched
+	var switchBranchIn func(view tview.Primitive, then func())
+	var openPRDiffFunc func()
+	openPRDiffFunc = func() {
 		globalStatusView.SetText("[dimgray]Loading the pull request diff...[-]")
 		go func() {
 			base, err := git.PRBaseRef(repoRoot)
@@ -920,6 +925,13 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 						return nil, err
 					}
 					return parseNameStatus(output), nil
+				}, func(leave func()) {
+					// The pull request diff of the branch switched to
+					switchBranchIn(prView, func() {
+						leave()
+						app.SetFocus(fileListView)
+						openPRDiffFunc()
+					})
 				}, func() {
 					app.SetRoot(mainFlex, true)
 					app.SetFocus(focusBefore)
@@ -1332,50 +1344,94 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	// 'b' lists the branches, the bases of the current branch's pull request
 	// first, and switches to the one picked: a pull request's branch is
 	// brought up to date with it, for 'pr' to show its diff.
-	switchBranchFunc := func() {
-		globalStatusView.SetText("[dimgray]Loading the branches...[-]")
-		go func() {
-			branches, current, err := git.Branches(repoRoot)
-			app.QueueUpdateDraw(func() {
-				if err != nil {
-					updateGlobalStatus(err.Error(), "tomato")
-					return
-				}
-				if len(branches) == 0 {
-					updateGlobalStatus("There is no other branch to switch to", "tomato")
-					return
-				}
-				restoreStatusFunc()
-				showBranchPicker(app, mainFlex, app.GetFocus(), branches, current, func(b git.Branch) {
-					globalStatusView.SetText("[dimgray]Switching to " + tview.Escape(b.Name) + "...[-]")
-					go func() {
-						err := git.SwitchBranch(repoRoot, b)
-						app.QueueUpdateDraw(func() {
-							if err != nil {
-								updateGlobalStatus("Failed to switch to "+tview.Escape(b.Name)+": "+tview.Escape(err.Error()), "tomato")
-								return
-							}
-							if isFileBrowserMode {
-								exitFileBrowser()
-							}
-							// The diff pane would point at a file of the old branch
-							leftPaneFocused = true
-							currentSelection = 0
-							refreshFileList()
-							updateFileListView()
-							updateSelectedFileDiff()
-							app.SetFocus(fileListView)
-							message := "Switched to " + tview.Escape(b.Name)
-							if b.PR != nil {
-								message += fmt.Sprintf(" (#%d)  pr: PR diff", b.PR.Number)
-							}
-							updateGlobalStatus(message, "forestgreen")
-						})
-					}()
+	// The pull requests as GitHub last told them, to list the branches with
+	// at once the next time: asking takes seconds
+	var pullRequestsSeen []git.PullRequest
+	pullRequestsAsked := false
+	switchBranchIn = func(view tview.Primitive, then func()) {
+		// The first time, the list waits for what GitHub tells of the pull
+		// requests: without it, it would be another list. From then on it
+		// shows at once with what GitHub told last, and is brought up to
+		// date when the answer is in.
+		local, err := git.ReadLocalBranches(repoRoot)
+		if err != nil {
+			updateGlobalStatus(err.Error(), "tomato")
+			return
+		}
+		onPick := func(b git.Branch) {
+			if b.Current {
+				updateGlobalStatus("Already on "+tview.Escape(b.Name), "tomato")
+				return
+			}
+			globalStatusView.SetText("[dimgray]Switching to " + tview.Escape(b.Name) + "...[-]")
+			go func() {
+				err := git.SwitchBranch(repoRoot, b)
+				app.QueueUpdateDraw(func() {
+					if err != nil {
+						// Which worktree has the branch is all there is to tell
+						var inUse *git.WorktreeInUseError
+						if errors.As(err, &inUse) {
+							updateGlobalStatus("Cannot switch: in use by the worktree "+tview.Escape(inUse.Short), "tomato")
+							return
+						}
+						updateGlobalStatus("Failed to switch to "+tview.Escape(b.Name)+": "+tview.Escape(err.Error()), "tomato")
+						return
+					}
+					if isFileBrowserMode {
+						exitFileBrowser()
+					}
+					// The diff pane would point at a file of the old branch
+					leftPaneFocused = true
+					currentSelection = 0
+					refreshFileList()
+					updateFileListView()
+					updateSelectedFileDiff()
+					app.SetFocus(fileListView)
+					message := "Switched to " + tview.Escape(b.Name)
+					if b.PR != nil {
+						message += fmt.Sprintf(" (#%d)  pr: PR diff", b.PR.Number)
+					}
+					updateGlobalStatus(message, "forestgreen")
+					if then != nil {
+						then()
+					}
 				})
+			}()
+		}
+		focusBack := app.GetFocus()
+		var update func([]git.Branch, bool)
+		// others reports whether there is a branch to switch to
+		others := func(branches []git.Branch) bool {
+			for _, b := range branches {
+				if !b.Current {
+					return true
+				}
+			}
+			return false
+		}
+		if branches := local.With(pullRequestsSeen); pullRequestsAsked && others(branches) {
+			update = showBranchPicker(app, view, focusBack, branches, local.Current, true, onPick)
+		} else {
+			globalStatusView.SetText("[dimgray]Loading the branches...[-]")
+		}
+		go func() {
+			prs := git.PullRequests(repoRoot)
+			app.QueueUpdateDraw(func() {
+				pullRequestsSeen, pullRequestsAsked = prs, true
+				branches := local.With(prs)
+				switch {
+				case update != nil:
+					update(branches, false)
+				case !others(branches):
+					updateGlobalStatus("There is no other branch to switch to", "tomato")
+				default:
+					restoreStatusFunc()
+					showBranchPicker(app, view, focusBack, branches, local.Current, false, onPick)
+				}
 			})
 		}()
 	}
+	switchBranchFunc := func() { switchBranchIn(mainFlex, nil) }
 	fileListKeyContext.switchBranch = switchBranchFunc
 	diffViewContext.switchBranch = switchBranchFunc
 	diffViewContext.filterFiles = func() {
@@ -1621,7 +1677,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		if blameShown {
 			// Commits made since the last time change the blame of the same content
 			blameCache = map[string]blameResult{}
-			updateGlobalStatus("Blame shown  b:hide", "forestgreen")
+			updateGlobalStatus("Blame shown  C-b:hide", "forestgreen")
 		} else {
 			updateGlobalStatus("Blame hidden", "forestgreen")
 		}
@@ -1629,15 +1685,16 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 			redrawBrowserFile(currentDiffText)
 		}
 	}
-	branchOrBlame := func() {
-		if isFileBrowserMode {
-			toggleBlame()
+	// Ctrl+B shows the blame in the file browser
+	blameInBrowser := func() {
+		if !isFileBrowserMode {
+			updateGlobalStatus("The blame shows in the file browser: f, then Ctrl+B", "tomato")
 			return
 		}
-		switchBranchFunc()
+		toggleBlame()
 	}
-	fileListKeyContext.switchBranch = branchOrBlame
-	diffViewContext.switchBranch = branchOrBlame
+	fileListKeyContext.toggleBlame = blameInBrowser
+	diffViewContext.toggleBlame = blameInBrowser
 
 	// Start goroutine only when auto-refresh is enabled
 	if enableAutoRefresh {

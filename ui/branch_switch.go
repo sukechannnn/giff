@@ -16,13 +16,16 @@ const branchPickerRows = 16
 // branchLabel is how the picker lists b: its name, its pull request, and
 // where it is on the chain of bases of the current branch
 func branchLabel(b git.Branch) string {
-	label := tview.Escape(b.Name)
+	// The branches of the issue the current one works on stand out
+	label := "  " + tview.Escape(b.Name)
+	switch {
+	case b.Current:
+		label = "[forestgreen]●[-] " + tview.Escape(b.Name)
+	case b.SameIssue:
+		label = "[gold]●[-] " + tview.Escape(b.Name)
+	}
 	if b.PR != nil {
-		draft := ""
-		if b.PR.IsDraft {
-			draft = "[gray](draft)[-] "
-		}
-		label += fmt.Sprintf("  [%s]#%d[-] %s%s", util.FileListTitleColor, b.PR.Number, draft, tview.Escape(b.PR.Title))
+		label += fmt.Sprintf("  [%s]#%d[-] %s%s", util.FileListTitleColor, b.PR.Number, pullRequestState(*b.PR), tview.Escape(b.PR.Title))
 	}
 	switch {
 	case b.BaseDepth == 1:
@@ -33,6 +36,24 @@ func branchLabel(b git.Branch) string {
 	return label
 }
 
+// pullRequestState is what became of a pull request, to show before its
+// title
+func pullRequestState(pr git.PullRequest) string {
+	switch {
+	case pr.State == "MERGED":
+		return "[mediumpurple](merged)[-] "
+	case pr.State == "CLOSED":
+		return "[tomato](closed)[-] "
+	case pr.IsDraft:
+		return "[gray](draft)[-] "
+	case pr.ReviewDecision == "APPROVED":
+		return "[forestgreen](approved)[-] "
+	case pr.ReviewDecision == "CHANGES_REQUESTED":
+		return "[tomato](changes requested)[-] "
+	}
+	return "[forestgreen](open)[-] "
+}
+
 // branchMatches reports whether b has query in its name or its pull
 // request's number or title, ignoring case
 func branchMatches(b git.Branch, query string) bool {
@@ -41,17 +62,28 @@ func branchMatches(b git.Branch, query string) bool {
 		return true
 	}
 	text := b.Name
+	if b.Issue > 0 {
+		text += fmt.Sprintf(" #%d", b.Issue)
+	}
+	if b.SameIssue {
+		text += " same issue"
+	}
 	if b.PR != nil {
-		text += fmt.Sprintf(" #%d %s", b.PR.Number, b.PR.Title)
+		text += fmt.Sprintf(" #%d %s %s", b.PR.Number, b.PR.Title, stripTviewTags(pullRequestState(*b.PR)))
 	}
 	return strings.Contains(strings.ToLower(text), query)
 }
 
 // showBranchPicker lists branches over mainView. Enter calls onPick with the
 // selected one, Esc closes the picker and gives focus back to focusBack, and
-// '/' narrows the list by name or pull request.
-func showBranchPicker(app *tview.Application, mainView, focusBack tview.Primitive, branches []git.Branch, current string, onPick func(git.Branch)) {
+// '/' narrows the list by name or pull request. It returns what lists the
+// branches anew, for when the pull requests are in: loading tells whether
+// they are still awaited. The selection stays on its branch, and nothing
+// happens once the picker is closed.
+func showBranchPicker(app *tview.Application, mainView, focusBack tview.Primitive, branches []git.Branch, current string, loading bool, onPick func(git.Branch)) (update func(branches []git.Branch, loading bool)) {
+	closed := false
 	closePicker := func() {
+		closed = true
 		app.SetRoot(mainView, true)
 		app.SetFocus(focusBack)
 	}
@@ -86,6 +118,13 @@ func showBranchPicker(app *tview.Application, mainView, focusBack tview.Primitiv
 		}
 	}
 	fill()
+	// From the branch checked out, its neighbours are a key away
+	for i, b := range shown {
+		if b.Current {
+			list.SetCurrentItem(i)
+			break
+		}
+	}
 
 	list.SetSelectedFunc(func(i int, _, _ string, _ rune) {
 		if i < len(shown) {
@@ -140,18 +179,57 @@ func showBranchPicker(app *tview.Application, mainView, focusBack tview.Primitiv
 		return event
 	})
 
-	title := " Switch branch  (j/k:select  Enter:switch  /:filter  Esc:cancel) "
-	if current != "" {
-		title = fmt.Sprintf(" Switch from %s  (j/k:select  Enter:switch  /:filter  Esc:cancel) ", tview.Escape(current))
-	}
 	box := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(filter, 1, 0, false).
 		AddItem(list, 0, 1, true)
 	box.SetBackgroundColor(background)
-	box.SetBorder(true).SetBorderColor(borderColor).SetTitle(title)
+	box.SetBorder(true).SetBorderColor(borderColor)
+	// Short, as a title too long for the box is cut at both ends: the
+	// branch checked out is in the bar at the top
+	setTitle := func(loading bool) {
+		title := "Switch branch"
+		same, issue := 0, 0
+		for _, b := range branches {
+			if b.SameIssue && !b.Current {
+				same++
+				issue = b.Issue
+			}
+		}
+		if same > 0 {
+			title += fmt.Sprintf("  [gold]● %d more of issue #%d[-]", same, issue)
+		}
+		if loading {
+			title += "  [gray]updating PRs...[-]"
+		}
+		box.SetTitle(" " + title + "  (Enter:switch  /:filter  Esc:cancel) ")
+	}
+	setTitle(loading)
+	update = func(fresh []git.Branch, loading bool) {
+		if closed {
+			return
+		}
+		// The selection stays on its branch
+		selected := ""
+		if i := list.GetCurrentItem(); i >= 0 && i < len(shown) {
+			selected = shown[i].Name
+		}
+		branches = fresh
+		fill()
+		for i, b := range shown {
+			if b.Name == selected {
+				list.SetCurrentItem(i)
+				break
+			}
+		}
+		setTitle(loading)
+	}
 
 	// Centred over the main view, which shows around it
+	// Tall enough for the pull requests' branches still to come
 	height := min(len(branches), branchPickerRows) + 3
+	if loading {
+		height = branchPickerRows + 3
+	}
 	modal := tview.NewFlex().
 		AddItem(nil, 0, 1, false).
 		AddItem(tview.NewFlex().SetDirection(tview.FlexRow).
@@ -165,4 +243,5 @@ func showBranchPicker(app *tview.Application, mainView, focusBack tview.Primitiv
 		AddPage("branches", modal, true, true)
 	app.SetRoot(pages, true)
 	app.SetFocus(list)
+	return update
 }

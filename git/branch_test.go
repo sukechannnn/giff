@@ -13,16 +13,31 @@ func TestOrderBranches(t *testing.T) {
 		{Number: 3, Title: "Middle", Head: "feature-b", Base: "feature-a"},
 		{Number: 2, Title: "Bottom", Head: "feature-a", Base: "develop"},
 	}
+	// others leaves out the branch checked out, which is told apart below
+	others := func(branches []Branch) []Branch {
+		var out []Branch
+		for _, b := range branches {
+			if !b.Current {
+				out = append(out, b)
+			}
+		}
+		return out
+	}
 	names := func(branches []Branch) []string {
+		// The others: the current one is told apart below
 		var out []string
 		for _, b := range branches {
-			out = append(out, b.Name)
+			if !b.Current {
+				out = append(out, b.Name)
+			}
 		}
 		return out
 	}
 
 	t.Run("follows the bases of the current branch up to the default branch", func(t *testing.T) {
-		got := orderBranches([]string{"mine", "feature-c", "develop", "feature-a"}, "feature-c", "develop", prs)
+		all := orderBranches([]string{"mine", "feature-c", "develop", "feature-a"}, "feature-c", "develop", prs)
+		got := others(all)
+		_ = all
 		want := []string{"feature-b", "feature-a", "develop", "mine", "other"}
 		if !reflect.DeepEqual(names(got), want) {
 			t.Fatalf("orderBranches() = %v, want %v", names(got), want)
@@ -39,7 +54,9 @@ func TestOrderBranches(t *testing.T) {
 	})
 
 	t.Run("puts the default branch first off the chain", func(t *testing.T) {
-		got := orderBranches([]string{"mine", "develop"}, "mine", "develop", prs)
+		all := orderBranches([]string{"mine", "develop"}, "mine", "develop", prs)
+		got := others(all)
+		_ = all
 		want := []string{"develop", "other", "feature-c", "feature-b", "feature-a"}
 		if !reflect.DeepEqual(names(got), want) {
 			t.Errorf("orderBranches() = %v, want %v", names(got), want)
@@ -51,14 +68,62 @@ func TestOrderBranches(t *testing.T) {
 			{Number: 1, Head: "x", Base: "y"},
 			{Number: 2, Head: "y", Base: "x"},
 		}
-		got := orderBranches([]string{"x"}, "x", "main", loop)
+		all := orderBranches([]string{"x"}, "x", "main", loop)
+		got := others(all)
+		_ = all
 		if want := []string{"y"}; !reflect.DeepEqual(names(got), want) {
 			t.Errorf("orderBranches() = %v, want %v", names(got), want)
 		}
 	})
 
+	t.Run("puts the branches of the current issue first, and those of an issue together", func(t *testing.T) {
+		issuePRs := []PullRequest{
+			{Number: 9, Title: "Remote part", Head: "feature/20225-remote", Base: "develop", State: "OPEN"},
+			{Number: 8, Title: "Shipped", Head: "fix/100-gone", Base: "develop", State: "MERGED"},
+			{Number: 7, Title: "Named after nothing", Head: "yyy", Base: "develop", State: "OPEN",
+				Closes: []struct {
+					Number int `json:"number"`
+				}{{Number: 20225}}},
+			{Number: 6, Title: "Done", Head: "fix/22981-api", Base: "develop", State: "MERGED"},
+		}
+		locals := []string{"fix/22981-replica", "feature/20225-ingest", "other", "feature/20225-detect", "fix/22981-api", "yyy", "develop"}
+		all := orderBranches(locals, "feature/20225-detect", "develop", issuePRs)
+		got := others(all)
+		_ = all
+		// Of an issue, those with a pull request first, in the order the
+		// pull requests were opened
+		want := []string{"yyy", "feature/20225-remote", "feature/20225-ingest", "develop", "fix/22981-api", "fix/22981-replica", "other"}
+		if !reflect.DeepEqual(names(got), want) {
+			t.Fatalf("orderBranches() = %v, want %v", names(got), want)
+		}
+		// The branch checked out is listed where it stands in its issue:
+		// after those with a pull request, the newest of those without
+		var listed []string
+		for _, b := range all {
+			listed = append(listed, b.Name)
+			if b.Current != (b.Name == "feature/20225-detect") {
+				t.Errorf("%s: Current = %v", b.Name, b.Current)
+			}
+		}
+		if wantAll := []string{"yyy", "feature/20225-remote", "feature/20225-ingest", "feature/20225-detect"}; !reflect.DeepEqual(listed[:4], wantAll) {
+			t.Errorf("the branches of the issue = %v, want %v", listed[:4], wantAll)
+		}
+		for i, b := range got {
+			if b.SameIssue != (i < 3) {
+				t.Errorf("%s: SameIssue = %v", b.Name, b.SameIssue)
+			}
+		}
+		// A merged pull request tells of its local branch, and lists no
+		// branch of its own
+		if got[4].PR == nil || got[4].PR.State != "MERGED" || got[4].Issue != 22981 {
+			t.Errorf("fix/22981-api = %+v, want its merged pull request and issue", got[4])
+		}
+	})
+
 	t.Run("lists the local branches without pull requests", func(t *testing.T) {
-		got := orderBranches([]string{"b", "main", "a"}, "a", "main", nil)
+		all := orderBranches([]string{"b", "main", "a"}, "a", "main", nil)
+		got := others(all)
+		_ = all
 		if want := []string{"main", "b"}; !reflect.DeepEqual(names(got), want) {
 			t.Errorf("orderBranches() = %v, want %v", names(got), want)
 		}
@@ -107,5 +172,23 @@ func TestLocalBranchesAndSwitch(t *testing.T) {
 	}
 	if err := SwitchBranch(repo, Branch{Name: "no-such-branch"}); err == nil {
 		t.Error("SwitchBranch() to a missing branch succeeded")
+	}
+}
+
+func TestBranchIssue(t *testing.T) {
+	for name, want := range map[string]int{
+		"feature/20225-detect-external": 20225,
+		"fix/22129":                     22129,
+		"20225-x":                       20225,
+		"fix/#123_x":                    123,
+		"fix/22071-release4":            22071,
+		"feature/run-on-ecs":            0,
+		"release4":                      0,
+		"fix/v2-thing":                  0,
+		"main":                          0,
+	} {
+		if got := BranchIssue(name); got != want {
+			t.Errorf("BranchIssue(%q) = %d, want %d", name, got, want)
+		}
 	}
 }

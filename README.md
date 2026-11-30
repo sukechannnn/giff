@@ -74,7 +74,8 @@ $ giff -v         # show version
 | `n` / `N` | Next / prev grep hit (while a `/` grep is active) |
 | `Ctrl+L` | Git log |
 | `pr` | PR diff — the branch's changes as GitHub shows them, even after they are committed and pushed |
-| `b` | Switch branches — the local branches and those of the open pull requests, with their titles (the bases of the current branch's pull request first; a pull request's branch is checked out up to date with `gh pr checkout`). In the file browser (`f`), `b` shows or hides the blame instead: the commit that last changed each line on its left, and the one of the cursor's line in the status bar |
+| `b` | Switch branches — the local branches and those of the open pull requests, with their titles and what became of them: draft, approved, merged... (first the other branches of the issue the current one works on, by the number in their names as in `fix/1234-short-name`, marked `●`; then the bases of the current branch's pull request; the branches of one issue are listed together; an open pull request's branch is checked out up to date with `gh pr checkout`). It works in the file browser (`f`) and the PR diff (`pr`) too, which then shows the pull request diff of the branch switched to |
+| `Ctrl+B` | In the file browser (`f`), show or hide the blame: the commit that last changed each line on its left, and the one of the cursor's line in the status bar |
 | `f` | File browser — the files tracked in the repository, opened at the file under the cursor (`f` again returns to the diffs) |
 | `I` | The comments left with `i` in the diff view and their answers |
 | `t` | Open a terminal pane — run a command, `Tab` scrolls its output |
@@ -108,13 +109,14 @@ $ giff -v         # show version
 | `f` | Show the whole file at the cursor (`f` again returns to the diff) |
 | `Ctrl+L` | Copy `path:line` |
 | `pr` | PR diff |
-| `b` | Switch branches (in the file browser, show / hide the blame) |
+| `b` | Switch branches |
+| `Ctrl+B` | In the file browser, show / hide the blame |
 | `Ctrl+F` | Filter files by name (the focus goes to the file list) |
 | `Ctrl+E` / `Ctrl+Y` | Scroll |
 | `Esc` | Back to file list |
 | `q` | Quit |
 
-The PR diff (`pr`) and the commits of the Git log (`Ctrl+L`) are read-only: the keys above work there too, except staging, discarding, undo, opening the Git log or the PR diff, and switching branches (`b`). Showing the whole file (`f`) and jumping to a definition (`go`) work in the PR diff, whose files are those of the branch checked out, but not in the Git log. In the PR diff, `r` reloads it after new commits.
+The PR diff (`pr`) and the commits of the Git log (`Ctrl+L`) are read-only: the keys above work there too, except staging, discarding, undo, opening the Git log or the PR diff, and, in the Git log, switching branches (`b`). Showing the whole file (`f`) and jumping to a definition (`go`) work in the PR diff, whose files are those of the branch checked out, but not in the Git log. In the PR diff, `r` reloads it after new commits, and `b` switches branches and shows the PR diff of the one switched to.
 
 ## Asking Claude Code
 

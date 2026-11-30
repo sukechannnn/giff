@@ -4,16 +4,29 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 )
 
-// PullRequest is an open pull request, as the GitHub CLI lists it
+// PullRequest is a pull request, as the GitHub CLI lists it
 type PullRequest struct {
 	Number  int    `json:"number"`
 	Title   string `json:"title"`
 	Head    string `json:"headRefName"`
 	Base    string `json:"baseRefName"`
 	IsDraft bool   `json:"isDraft"`
+	// State is OPEN, MERGED or CLOSED, "" from a GitHub CLI that does not
+	// tell, which lists the open ones only
+	State string `json:"state"`
+	// ReviewDecision is APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED or ""
+	ReviewDecision string `json:"reviewDecision"`
+	// Closes is the issues the pull request says it closes
+	Closes []struct {
+		Number int `json:"number"`
+	} `json:"closingIssuesReferences"`
 }
 
 // Branch is a branch that can be switched to: a local branch, or the head
@@ -27,21 +40,74 @@ type Branch struct {
 	// pull request, 2 for the base of that one's, and so on; 0 off the chain.
 	// The chain stops at the default branch.
 	BaseDepth int
+	// Issue is the number of the issue the branch works on, 0 when neither
+	// its name nor its pull request tells: several branches are often cut
+	// for one issue
+	Issue int
+	// SameIssue is whether that is the issue of the current branch too
+	SameIssue bool
+	// Current is whether the branch is the one checked out, listed to show
+	// where it stands among the others
+	Current bool
 }
 
-// Branches lists the branches to switch to, leaving out the current one,
-// which it returns as well. The bases of the current branch's pull request
-// come first, followed by the default branch, the local branches by their
-// last commit, and the branches of the other open pull requests.
+var branchIssue = regexp.MustCompile(`(?:^|/)#?(\d{2,})(?:[-_/]|$)`)
+
+// BranchIssue returns the number of the issue a branch is named after, as
+// in fix/1234-short-name or feature/1234, or 0
+func BranchIssue(name string) int {
+	m := branchIssue.FindStringSubmatch(name)
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(m[1])
+	return n
+}
+
+// Branches lists the branches to switch to, and the current one among them,
+// which it returns as well. The branches of the issue the current one works
+// on come first, then the bases of the current branch's pull request,
+// followed by the default branch, the local branches by their last commit,
+// those of one issue together, and the branches of the other open pull
+// requests.
 //
 // Without the GitHub CLI, or outside GitHub, only the local branches are
 // listed.
 func Branches(repoRoot string) (branches []Branch, current string, err error) {
-	locals, current, err := localBranches(repoRoot)
+	local, err := ReadLocalBranches(repoRoot)
 	if err != nil {
 		return nil, "", err
 	}
-	return orderBranches(locals, current, defaultBranch(repoRoot), openPullRequests(repoRoot)), current, nil
+	return local.With(PullRequests(repoRoot)), local.Current, nil
+}
+
+// LocalBranches is what Git alone tells of the branches, at once: the
+// pull requests are asked of GitHub, which takes seconds
+type LocalBranches struct {
+	Names   []string // the one with the latest commit first
+	Current string   // "" on a detached HEAD
+	Default string   // origin's default branch, "" when it is not known
+}
+
+// ReadLocalBranches reads the local branches of the repository
+func ReadLocalBranches(repoRoot string) (LocalBranches, error) {
+	names, current, err := localBranches(repoRoot)
+	if err != nil {
+		return LocalBranches{}, err
+	}
+	return LocalBranches{Names: names, Current: current, Default: defaultBranch(repoRoot)}, nil
+}
+
+// With lists the branches to switch to with what the pull requests prs
+// tell of them, in the order Branches describes
+func (l LocalBranches) With(prs []PullRequest) []Branch {
+	return orderBranches(l.Names, l.Current, l.Default, prs)
+}
+
+// PullRequests returns the latest pull requests of the repository, as
+// Branches lists them
+func PullRequests(repoRoot string) []PullRequest {
+	return openPullRequests(repoRoot)
 }
 
 // orderBranches merges the local branches, newest first, with the head
@@ -50,8 +116,9 @@ func Branches(repoRoot string) (branches []Branch, current string, err error) {
 func orderBranches(locals []string, current, defaultName string, prs []PullRequest) []Branch {
 	prByHead := map[string]*PullRequest{}
 	for i := range prs {
-		// Pull requests from forks can share a head name; the newest wins
-		if _, ok := prByHead[prs[i].Head]; !ok {
+		// Pull requests from forks can share a head name, and a branch can
+		// have had several: an open one wins, then the newest
+		if old, ok := prByHead[prs[i].Head]; !ok || (!old.IsOpen() && prs[i].IsOpen()) {
 			prByHead[prs[i].Head] = &prs[i]
 		}
 	}
@@ -60,29 +127,102 @@ func orderBranches(locals []string, current, defaultName string, prs []PullReque
 		isLocal[name] = true
 	}
 
+	// The issue of a branch: the one it is named after, or the one its pull
+	// request closes
+	issueOf := func(name string) int {
+		if n := BranchIssue(name); n > 0 {
+			return n
+		}
+		if pr := prByHead[name]; pr != nil && len(pr.Closes) > 0 {
+			return pr.Closes[0].Number
+		}
+		return 0
+	}
+	currentIssue := issueOf(current)
+	// A branch that is gone but for its merged or closed pull request is
+	// not one to switch to
+	var openHeads []string
+	for _, pr := range prs {
+		if pr.IsOpen() {
+			openHeads = append(openHeads, pr.Head)
+		}
+	}
+	names := append(append([]string{}, locals...), openHeads...)
+
 	var ordered []Branch
-	listed := map[string]bool{current: true}
+	listed := map[string]bool{}
 	add := func(name string, depth int) {
 		if name == "" || listed[name] {
 			return
 		}
 		listed[name] = true
-		ordered = append(ordered, Branch{Name: name, Local: isLocal[name], PR: prByHead[name], BaseDepth: depth})
+		issue := issueOf(name)
+		ordered = append(ordered, Branch{Name: name, Local: isLocal[name], PR: prByHead[name], BaseDepth: depth,
+			Issue: issue, SameIssue: issue > 0 && issue == currentIssue, Current: name == current})
+	}
+	// ofIssue returns the branches of an issue: those with a pull request
+	// first, in the order the pull requests were opened, then the others,
+	// the newest first
+	ofIssue := func(issue int) []string {
+		var with, without []string
+		for _, name := range names {
+			if issueOf(name) != issue {
+				continue
+			}
+			if prByHead[name] != nil {
+				with = append(with, name)
+			} else {
+				without = append(without, name)
+			}
+		}
+		sort.SliceStable(with, func(i, j int) bool { return prByHead[with[i]].Number < prByHead[with[j]].Number })
+		return append(with, without...)
+	}
+	addIssue := func(issue int) {
+		if issue == 0 {
+			return
+		}
+		for _, name := range ofIssue(issue) {
+			add(name, 0)
+		}
 	}
 
-	depth := 0
-	for pr := prByHead[current]; pr != nil && pr.Base != defaultName && !listed[pr.Base]; pr = prByHead[pr.Base] {
-		depth++
-		add(pr.Base, depth)
+	// The chain of bases, worked out before any is listed
+	type base struct {
+		name  string
+		depth int
+	}
+	var bases []base
+	seen := map[string]bool{current: true}
+	for pr := prByHead[current]; pr != nil && pr.Base != defaultName && !seen[pr.Base]; pr = prByHead[pr.Base] {
+		seen[pr.Base] = true
+		bases = append(bases, base{pr.Base, len(bases) + 1})
+	}
+	depthOf := map[string]int{}
+	for _, b := range bases {
+		depthOf[b.name] = b.depth
+	}
+	// The current branch among those of its issue, or first on its own
+	if currentIssue > 0 {
+		for _, name := range ofIssue(currentIssue) {
+			add(name, depthOf[name])
+		}
+	}
+	add(current, 0)
+
+	for _, b := range bases {
+		add(b.name, b.depth)
 	}
 	if isLocal[defaultName] || prByHead[defaultName] != nil {
 		add(defaultName, 0)
 	}
 	for _, name := range locals {
+		// With the other branches of its issue, in their order
+		addIssue(issueOf(name))
 		add(name, 0)
 	}
-	for _, pr := range prs {
-		add(pr.Head, 0)
+	for _, head := range openHeads {
+		add(head, 0)
 	}
 	return ordered
 }
@@ -139,13 +279,43 @@ func defaultBranch(repoRoot string) string {
 	return strings.TrimPrefix(strings.TrimSpace(string(output)), "origin/")
 }
 
-// openPullRequests returns the open pull requests of the repository, the
-// newest first, or nothing when the GitHub CLI is missing or fails
+// IsOpen reports whether the pull request is open
+func (pr PullRequest) IsOpen() bool {
+	return pr.State == "" || pr.State == "OPEN"
+}
+
+// openPullRequests returns the pull requests of the repository, the newest
+// first: the latest ones, merged and closed included, to tell what became of
+// a local branch. It returns nothing when the GitHub CLI is missing or fails.
 func openPullRequests(repoRoot string) []PullRequest {
-	cmd := exec.Command("gh", "pr", "list", "--state", "open", "--limit", "200",
-		"--json", "number,title,headRefName,baseRefName,isDraft")
-	cmd.Dir = repoRoot
-	output, err := cmd.Output()
+	list := func(state, limit, fields string, more ...string) ([]byte, error) {
+		cmd := exec.Command("gh", append([]string{"pr", "list", "--state", state, "--limit", limit, "--json", fields}, more...)...)
+		cmd.Dir = repoRoot
+		return cmd.Output()
+	}
+	const fields = "number,title,headRefName,baseRefName,isDraft"
+	// How the reviews stand is slow to ask of every pull request, and is
+	// asked of one's own open ones only, meanwhile. The issues a pull
+	// request closes are slower still, and left out.
+	reviews := make(chan map[int]string, 1)
+	go func() {
+		decisions := map[int]string{}
+		if output, err := list("open", "100", "number,reviewDecision", "--author", "@me"); err == nil {
+			var mine []PullRequest
+			if json.Unmarshal(output, &mine) == nil {
+				for _, pr := range mine {
+					decisions[pr.Number] = pr.ReviewDecision
+				}
+			}
+		}
+		reviews <- decisions
+	}()
+	output, err := list("all", "300", fields+",state")
+	if err != nil {
+		// A GitHub CLI too old to tell the state
+		output, err = list("open", "200", fields)
+	}
+	decisions := <-reviews
 	if err != nil {
 		return nil
 	}
@@ -153,29 +323,75 @@ func openPullRequests(repoRoot string) []PullRequest {
 	if json.Unmarshal(output, &prs) != nil {
 		return nil
 	}
+	for i := range prs {
+		prs[i].ReviewDecision = decisions[prs[i].Number]
+	}
 	return prs
 }
 
-// SwitchBranch switches to b. The branch of a pull request is checked out
+// SwitchBranch switches to b. The branch of an open pull request is checked out
 // with the GitHub CLI, which fetches it and brings the local branch up to
 // date, so what is shown is what the pull request has; any other branch is
 // switched to with git switch. On failure the error carries what the command
 // printed.
 func SwitchBranch(repoRoot string, b Branch) error {
 	var cmd *exec.Cmd
-	if b.PR != nil {
+	if b.PR != nil && b.PR.IsOpen() {
 		cmd = exec.Command("gh", "pr", "checkout", fmt.Sprint(b.PR.Number))
 	} else {
 		cmd = exec.Command("git", "switch", b.Name)
 	}
 	cmd.Dir = repoRoot
 	if output, err := cmd.CombinedOutput(); err != nil {
+		if m := usedByWorktree.FindStringSubmatch(string(output)); m != nil {
+			return &WorktreeInUseError{Branch: b.Name, Path: m[1], Short: shortWorktreePath(repoRoot, m[1])}
+		}
 		if msg := failureReason(string(output)); msg != "" {
 			return fmt.Errorf("%s", msg)
 		}
 		return err
 	}
 	return nil
+}
+
+// WorktreeInUseError is why a branch cannot be switched to: another
+// worktree has it checked out
+type WorktreeInUseError struct {
+	Branch string
+	Path   string // the worktree
+	Short  string // the worktree, as told from the main one
+}
+
+func (e *WorktreeInUseError) Error() string {
+	return "in use by the worktree " + e.Short
+}
+
+// Git says "is already used by worktree at", and before 2.42 "is already
+// checked out at"
+var usedByWorktree = regexp.MustCompile(`is already (?:used by worktree|checked out) at '([^']+)'`)
+
+// shortWorktreePath tells the worktree at path from the main one of the
+// repository: its path inside it, such as .wt/fix/x, the name of the main
+// one for that one, or else its last two directories
+func shortWorktreePath(repoRoot, path string) string {
+	cmd := exec.Command("git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	cmd.Dir = repoRoot
+	if output, err := cmd.Output(); err == nil {
+		main := filepath.Dir(strings.TrimSpace(string(output)))
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			path = resolved
+		}
+		if resolved, err := filepath.EvalSymlinks(main); err == nil {
+			main = resolved
+		}
+		if path == main {
+			return filepath.Base(main) + " (the main one)"
+		}
+		if rel, err := filepath.Rel(main, path); err == nil && !strings.HasPrefix(rel, "..") {
+			return rel
+		}
+	}
+	return filepath.Join(filepath.Base(filepath.Dir(path)), filepath.Base(path))
 }
 
 // failureReason picks the line saying why git or gh failed: the first

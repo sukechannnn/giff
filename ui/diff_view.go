@@ -96,6 +96,7 @@ type DiffViewContext struct {
 	reload                 func()          // if non-nil, 'r' re-reads a read-only diff that can change
 	toggleFileView         func()          // if non-nil, 'f' switches between the diff and the whole file
 	switchBranch           func()          // if non-nil, 'b' lists the branches to switch to
+	toggleBlame            func()          // if non-nil, Ctrl+B shows or hides the blame of the file browser
 	filterFiles            func()          // if non-nil, Ctrl+F filters the file list by name from the diff pane
 	restoreStatus          func()          // if non-nil, restores this view's status instead of the main view's
 	resizeFileList         func(delta int) // resize file list width
@@ -462,6 +463,12 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 			*ctx.selectEnd = -1
 			focusFileList(ctx)
 			ctx.filterFiles()
+			return nil
+		case tcell.KeyCtrlB:
+			// Ctrl+B: the blame, in the file browser
+			if ctx.toggleBlame != nil {
+				ctx.toggleBlame()
+			}
 			return nil
 		case tcell.KeyCtrlO:
 			// Ctrl+O: back to where go was pressed
