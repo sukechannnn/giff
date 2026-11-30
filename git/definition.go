@@ -251,7 +251,13 @@ func definitionPatterns(lang, name string) []string {
 		}
 		patterns = append(patterns, strings.ReplaceAll(call, "CALL", strings.Join(calls, "|")))
 	}
+	// A Ruby name such as valid? or save! ends where its mark does: there is
+	// no word boundary after it to ask for
+	marked := strings.HasSuffix(name, "?") || strings.HasSuffix(name, "!")
 	for i, p := range patterns {
+		if marked {
+			p = strings.ReplaceAll(p, `NAME\b`, "NAME")
+		}
 		patterns[i] = strings.ReplaceAll(p, "NAME", regexp.QuoteMeta(name))
 	}
 	return patterns

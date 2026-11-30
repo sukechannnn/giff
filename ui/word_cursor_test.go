@@ -19,12 +19,38 @@ func TestLineWords(t *testing.T) {
 	}
 	for _, tt := range tests {
 		var got []string
-		for _, w := range lineWords(tt.plain, splitBefore) {
+		for _, w := range lineWords(tt.plain, splitBefore, false) {
 			got = append(got, w.text)
 		}
 		if !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("lineWords(%q) = %q, want %q", tt.plain, got, tt.want)
 		}
+	}
+}
+
+func TestLineWordsRuby(t *testing.T) {
+	tests := []struct {
+		plain string
+		want  []string
+	}{
+		{"  def valid?(x)", []string{"def", "valid?", "x"}},
+		{"+ user.save! if user.admin? && !user.locked?", []string{"user", "save!", "if", "user", "admin?", "user", "locked?"}},
+		{"  return if a != b || c!=d", []string{"return", "if", "a", "b", "c", "d"}},
+		{"  x.nil? ? 1 : 2", []string{"x", "nil?", "1", "2"}},
+		{"  validates :name, presence: true", []string{"validates", "name", "presence", "true"}},
+	}
+	for _, tt := range tests {
+		var got []string
+		for _, w := range lineWords(tt.plain, splitBefore, true) {
+			got = append(got, w.text)
+		}
+		if !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("lineWords(%q) = %q, want %q", tt.plain, got, tt.want)
+		}
+	}
+	// Other languages keep the marks out of the word
+	if w := lineWords("ok := m[key]!", splitBefore, false); w[len(w)-1].text != "key" {
+		t.Errorf("lineWords() outside Ruby = %q, want the ! left out", w)
 	}
 }
 

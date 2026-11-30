@@ -63,6 +63,28 @@ func TestDefinitionRegexp(t *testing.T) {
 	}
 }
 
+// A Ruby method name can end with ? or !
+func TestDefinitionRegexpRubyMarks(t *testing.T) {
+	tests := []struct {
+		name, line string
+		want       bool
+	}{
+		{"valid?", "  def valid?(x)", true},
+		{"valid?", "  def self.valid?", true},
+		{"valid?", "  def valid", false},
+		{"valid?", "  def invalid?", false},
+		{"save!", "  def save!", true},
+		{"admin?", "  attr_reader :admin?", true},
+		{"admin?", "  delegate :admin?, to: :user", true},
+		{"valid", "  def valid?(x)", true},
+	}
+	for _, tt := range tests {
+		if got := newDefinitionMatcher("ruby", tt.name).MatchString(tt.line); got != tt.want {
+			t.Errorf("%s in %q: match = %v, want %v", tt.name, tt.line, got, tt.want)
+		}
+	}
+}
+
 // A lowercase name is never a constant, so assigning to it does not count
 func TestDefinitionRegexpLocalVariable(t *testing.T) {
 	if newDefinitionMatcher("ruby", "foo").MatchString("  foo = 1") {

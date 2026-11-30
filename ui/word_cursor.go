@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/rivo/tview"
+	"github.com/sukechannnn/giff/git"
 	"github.com/sukechannnn/giff/ui/commands"
 )
 
@@ -51,8 +52,9 @@ func wordClass(r rune) int {
 }
 
 // lineWords splits plain text into words: runs of identifier characters,
-// skipping the symbols and spaces between them
-func lineWords(plain string, side int) []wordSpan {
+// skipping the symbols and spaces between them. In Ruby, the ? or ! a
+// method name ends with is part of the word.
+func lineWords(plain string, side int, ruby bool) []wordSpan {
 	runes := []rune(plain)
 	var words []wordSpan
 	for i := 0; i < len(runes); {
@@ -63,6 +65,10 @@ func lineWords(plain string, side int) []wordSpan {
 		}
 		start := i
 		for i < len(runes) && wordClass(runes[i]) == class {
+			i++
+		}
+		// valid? and save!, but not the ! of a != b
+		if ruby && class == 1 && i < len(runes) && (runes[i] == '?' || runes[i] == '!') && (i+1 == len(runes) || runes[i+1] != '=') {
 			i++
 		}
 		words = append(words, wordSpan{side: side, start: start, end: i, text: string(runes[start:i])})
@@ -123,7 +129,7 @@ func rowTexts(ctx *DiffViewContext, row int) []string {
 func rowWords(ctx *DiffViewContext, row int) []wordSpan {
 	var words []wordSpan
 	for side, text := range rowTexts(ctx, row) {
-		words = append(words, lineWords(text, side)...)
+		words = append(words, lineWords(text, side, git.LanguageOf(*ctx.currentFile) == "ruby")...)
 	}
 	return words
 }
@@ -186,7 +192,7 @@ func extendWord(ctx *DiffViewContext, direction int) {
 		return
 	}
 	span := ctx.word
-	words := lineWords(texts[span.side], span.side)
+	words := lineWords(texts[span.side], span.side, git.LanguageOf(*ctx.currentFile) == "ruby")
 	if direction > 0 {
 		for _, w := range words {
 			if w.start >= span.end {
