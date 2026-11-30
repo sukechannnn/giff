@@ -77,6 +77,9 @@ func TestDefinitionRegexpRubyMarks(t *testing.T) {
 		{"admin?", "  attr_reader :admin?", true},
 		{"admin?", "  delegate :admin?, to: :user", true},
 		{"valid", "  def valid?(x)", true},
+		{"Validators", "module RecallExternalHostedMeeting::Validators", true},
+		{"MeetingUrl", "class RecallExternalHostedMeeting::MeetingUrl < Data.define(:kind)", true},
+		{"RecallExternalHostedMeeting", "module RecallExternalHostedMeeting::Validators", false},
 	}
 	for _, tt := range tests {
 		if got := newDefinitionMatcher("ruby", tt.name).MatchString(tt.line); got != tt.want {

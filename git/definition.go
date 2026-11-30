@@ -125,7 +125,9 @@ var languages = map[string]language{
 	"ruby": {
 		declarations: []string{
 			`^\s*def\s+(self\.)?NAME\b`,
-			`^\s*(class|module)\s+NAME\b`,
+			// class Foo, and class Bar::Foo, which defines Foo in Bar, and
+			// not Bar
+			`^\s*(class|module)\s+(\w+::)*NAME([^\w:]|$)`,
 			`^\s*alias\s+:?NAME\b`,
 		},
 		constants:  []string{`^\s*(\w+::)*NAME\s*(\|\|)?=([^=~>]|$)`},

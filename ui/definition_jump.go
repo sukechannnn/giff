@@ -56,6 +56,11 @@ func jumpToDefinition(ctx *DiffViewContext) {
 		ctx.updateGlobalStatus("No definition of "+tview.Escape(word)+" found", "tomato")
 		return
 	}
+	// In Ruby, the namespace the name is written in tells which of the
+	// definitions of that name it is
+	if git.LanguageOf(*ctx.currentFile) == "ruby" {
+		defs = git.PreferRubyQualified(defs, rubyQualifiedNames(ctx, word))
+	}
 	// From a diff, the definitions the diffs show come first: the others
 	// are only looked at when there is none
 	if !inFileView(ctx) && ctx.diffHasFile != nil {
@@ -97,6 +102,31 @@ func jumpToDefinition(ctx *DiffViewContext) {
 			showDefinition(ctx, d, word)
 		})
 	}
+}
+
+// rubyQualifiedNames returns the qualified names the word cursor's word may
+// stand for, by what it is written after and the classes and modules it is
+// written in
+func rubyQualifiedNames(ctx *DiffViewContext, word string) []string {
+	before := ""
+	if texts := rowTexts(ctx, *ctx.cursorY); ctx.word.side < len(texts) {
+		if runes := []rune(texts[ctx.word.side]); ctx.word.start >= 0 && ctx.word.start <= len(runes) {
+			before = string(runes[:ctx.word.start])
+		}
+	}
+	content := *ctx.currentDiffText
+	if !inFileView(ctx) {
+		var err error
+		if content, err = util.ReadFileContent(*ctx.currentFile, ctx.repoRoot); err != nil {
+			content = ""
+		}
+	}
+	lines := fileViewLines(content)
+	line := getCursorFileLineNumber(ctx)
+	if line < 1 || line > len(lines) {
+		return git.RubyQualifiedNames(word, before, nil, "")
+	}
+	return git.RubyQualifiedNames(word, before, lines[:line-1], lines[line-1])
 }
 
 // jumpToTerraformModule shows the module that source, the source of a
