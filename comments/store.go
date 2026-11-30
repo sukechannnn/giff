@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -50,8 +51,11 @@ type Comment struct {
 	// Snapshot names the file as it was when the lines of the comment were
 	// last worked out, to find them again once the file has changed; "" for
 	// a comment on a commit of the Git log
-	Snapshot   string     `json:"snapshot,omitempty"`
-	CreatedAt  time.Time  `json:"createdAt"`
+	Snapshot  string    `json:"snapshot,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	// PickedUpAt is when Claude Code picked up the question it is
+	// answering: what is added to the thread after that, it has not read
+	PickedUpAt *time.Time `json:"pickedUpAt,omitempty"`
 	AnsweredAt *time.Time `json:"answeredAt,omitempty"`
 }
 
@@ -271,7 +275,9 @@ func Next(repoRoot string) (*Comment, error) {
 		}
 		for i := range f.Comments {
 			if f.Comments[i].Status == StatusPending {
+				now := time.Now()
 				f.Comments[i].Status = StatusInProgress
+				f.Comments[i].PickedUpAt = &now
 				n := f.Comments[i]
 				picked = &n
 				return nil
@@ -283,32 +289,56 @@ func Next(repoRoot string) (*Comment, error) {
 }
 
 // SetAnswer adds answer to the thread of the comment id, as the answer to
-// its question
-func SetAnswer(repoRoot, id, answer string) error {
-	return Update(repoRoot, func(f *File) error {
+// its question. What was added to the thread while Claude Code was
+// answering waits for an answer of its own: more reports how many messages
+// that is.
+func SetAnswer(repoRoot, id, answer string) (more int, err error) {
+	err = Update(repoRoot, func(f *File) error {
 		for i := range f.Comments {
 			if c := &f.Comments[i]; c.ID == id {
+				var late []string
+				if c.Status == StatusInProgress && c.PickedUpAt != nil {
+					for _, m := range c.Thread {
+						if m.From == FromYou && m.At.After(*c.PickedUpAt) {
+							late = append(late, m.Text)
+						}
+					}
+				}
 				now := time.Now()
 				c.Answer = answer
 				c.Status = StatusAnswered
 				c.AnsweredAt = &now
+				c.PickedUpAt = nil
 				c.Thread = append(c.Thread, Message{From: FromClaude, Text: answer, At: now})
+				if more = len(late); more > 0 {
+					c.Question = strings.Join(late, "\n\n")
+					c.Status = StatusPending
+				}
 				return nil
 			}
 		}
 		return ErrNotFound
 	})
+	return more, err
 }
 
-// Reply adds text to the thread of the comment id, as the next question,
-// which waits for Claude Code again
+// Reply adds text to the thread of the comment id. After an answer, it is
+// the next question, which waits for Claude Code again. Before the answer,
+// it adds to the question: one not picked up yet is asked along with it, and
+// while Claude Code is answering, it is asked next, once that answer is in.
 func Reply(repoRoot, id, text string) error {
 	return Update(repoRoot, func(f *File) error {
 		for i := range f.Comments {
 			if c := &f.Comments[i]; c.ID == id {
-				c.Question = text
-				c.Answer = ""
-				c.Status = StatusPending
+				switch c.Status {
+				case StatusInProgress:
+				case StatusPending:
+					c.Question += "\n\n" + text
+				default:
+					c.Question = text
+					c.Answer = ""
+					c.Status = StatusPending
+				}
 				c.Thread = append(c.Thread, Message{From: FromYou, Text: text, At: time.Now()})
 				return nil
 			}

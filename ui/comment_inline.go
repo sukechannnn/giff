@@ -354,12 +354,16 @@ func commentBlock(cs []comments.Comment, width int) []string {
 				lines = append(lines, indent+"["+color+"]│[-] "+prefix+w)
 			}
 		}
-		shown := min(len(c.Thread), 2)
-		for _, m := range c.Thread[:shown] {
-			if m.From == comments.FromClaude {
-				add("[forestgreen]A.[-] ", m.Text)
-			} else {
+		// The comment and the first answer to it
+		shown := 0
+		for i, m := range c.Thread {
+			if i == 0 && m.From != comments.FromClaude {
 				add("[gold]Q.[-] ", m.Text)
+				shown++
+			} else if m.From == comments.FromClaude {
+				add("[forestgreen]A.[-] ", m.Text)
+				shown++
+				break
 			}
 		}
 		if more := len(c.Thread) - shown; more > 0 {

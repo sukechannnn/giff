@@ -150,3 +150,20 @@ func TestDecorateCommentsInTheFileView(t *testing.T) {
 		t.Errorf("lines = %q, want 4 blank rows under line 1", lines)
 	}
 }
+
+// Added to before the answer: the comment and the first answer still show,
+// what was added is left to the chat
+func TestCommentBlockWithAFollowUpBeforeTheAnswer(t *testing.T) {
+	cs := []comments.Comment{{
+		Status: comments.StatusPending,
+		Thread: []comments.Message{
+			{From: comments.FromYou, Text: "why?"},
+			{From: comments.FromYou, Text: "and how?"},
+			{From: comments.FromClaude, Text: "because"},
+		},
+	}}
+	all := strings.Join(commentBlock(cs, 60), "\n")
+	if !strings.Contains(all, "why?") || !strings.Contains(all, "because") || strings.Contains(all, "and how?") || !strings.Contains(all, "1 more message") {
+		t.Errorf("commentBlock() = %q, want the comment, the first answer and 1 more message", all)
+	}
+}

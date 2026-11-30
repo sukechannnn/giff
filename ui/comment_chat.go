@@ -68,9 +68,9 @@ func findComment(repoRoot, id string) (comments.Comment, bool) {
 }
 
 // showCommentChat opens the exchange of the comment id as a chat, with a text
-// area under it to go on with it: Enter sends what is written as the
-// next question, once Claude Code has answered the last one. The answers come
-// in as Claude Code writes them.
+// area under it to go on with it: Enter sends what is written as the next
+// question, or adds it to the one Claude Code has not answered yet. The
+// answers come in as Claude Code writes them.
 func showCommentChat(ctx *DiffViewContext, id string) {
 	focus := ctx.app.GetFocus()
 	c, ok := findComment(ctx.repoRoot, id)
@@ -105,12 +105,11 @@ func showCommentChat(ctx *DiffViewContext, id string) {
 		if atEnd {
 			history.ScrollToEnd()
 		}
+		input.SetTitle(" Reply  (Enter:send  Shift+Enter:newline) ")
 		if c.Status == comments.StatusAnswered {
 			input.SetPlaceholder("Go on with Claude Code about these lines")
-			input.SetTitle(" Reply  (Enter:send  Shift+Enter:newline) ")
 		} else {
-			input.SetPlaceholder("Claude Code has not answered yet")
-			input.SetTitle(" Reply  (after the answer) ")
+			input.SetPlaceholder("Add to what you asked: Claude Code has not answered yet")
 		}
 	}
 	render()
@@ -145,10 +144,6 @@ func showCommentChat(ctx *DiffViewContext, id string) {
 		case event.Key() == tcell.KeyEnter:
 			text := strings.TrimSpace(input.GetText())
 			if text == "" {
-				return nil
-			}
-			if c.Status != comments.StatusAnswered {
-				ctx.updateGlobalStatus("Wait for Claude Code to answer before you reply", "tomato")
 				return nil
 			}
 			if err := comments.Reply(ctx.repoRoot, id, text); err != nil {

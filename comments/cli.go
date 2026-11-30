@@ -98,15 +98,23 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "giff comment: the %s is empty\n", cmd)
 			return 2
 		}
-		write, done := SetAnswer, "Answered"
 		if cmd == "reply" {
-			write, done = Reply, "Replied to"
+			if err := Reply(repoRoot, rest[0], text); err != nil {
+				fmt.Fprintf(stderr, "giff comment: %s: %v\n", rest[0], err)
+				return 1
+			}
+			fmt.Fprintln(stdout, "Replied to", rest[0])
+			return 0
 		}
-		if err := write(repoRoot, rest[0], text); err != nil {
+		more, err := SetAnswer(repoRoot, rest[0], text)
+		if err != nil {
 			fmt.Fprintf(stderr, "giff comment: %s: %v\n", rest[0], err)
 			return 1
 		}
-		fmt.Fprintln(stdout, done, rest[0])
+		fmt.Fprintln(stdout, "Answered", rest[0])
+		if more > 0 {
+			fmt.Fprintf(stdout, "%s came in on it while you were answering: `giff comment next` returns it again, with them as its question\n", pluralMessages(more))
+		}
 		return 0
 	case "rm":
 		if len(rest) != 1 {
@@ -179,6 +187,14 @@ func list(repoRoot string, asJSON, all bool, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "%s  %-11s  %s  %s\n", n.ID, n.Status, n.Location(), question)
 	}
 	return 0
+}
+
+// pluralMessages is n messages, as "1 more message" or "2 more messages"
+func pluralMessages(n int) string {
+	if n == 1 {
+		return "1 more message"
+	}
+	return fmt.Sprintf("%d more messages", n)
 }
 
 // waitForever, as the time next waits, is until there is a comment

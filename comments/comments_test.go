@@ -70,7 +70,7 @@ func TestCommentLifecycle(t *testing.T) {
 	if again, _ := Next(repo); again == nil || again.ID != first.ID {
 		t.Fatalf("Next() again = %+v, want the first comment still", again)
 	}
-	if err := SetAnswer(repo, first.ID, "an answer"); err != nil {
+	if _, err := SetAnswer(repo, first.ID, "an answer"); err != nil {
 		t.Fatalf("SetAnswer() error = %v", err)
 	}
 	if n, _ := Next(repo); n == nil || n.ID != second.ID {
@@ -81,7 +81,7 @@ func TestCommentLifecycle(t *testing.T) {
 	if got := f.Comments[0]; got.Status != StatusAnswered || got.Answer != "an answer" || got.AnsweredAt == nil {
 		t.Errorf("first comment = %+v, want it answered", got)
 	}
-	if err := SetAnswer(repo, "nope", "x"); err != ErrNotFound {
+	if _, err := SetAnswer(repo, "nope", "x"); err != ErrNotFound {
 		t.Errorf("SetAnswer(unknown) error = %v, want ErrNotFound", err)
 	}
 	if removed, _ := RemoveIf(repo, func(n Comment) bool { return n.Status == StatusAnswered }); removed != 1 {
@@ -260,5 +260,41 @@ func TestRelocateFollowsTheLines(t *testing.T) {
 	dir, _ := snapshotDir(repo)
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("%d snapshots kept, want 1", len(entries))
+	}
+}
+
+func TestReplyBeforeTheAnswer(t *testing.T) {
+	repo := newRepo(t)
+	c, _ := Add(repo, Comment{Path: "a.go", StartLine: 1, EndLine: 1, Question: "why?"})
+
+	// Not picked up yet: asked along with the question
+	if err := Reply(repo, c.ID, "and how?"); err != nil {
+		t.Fatal(err)
+	}
+	n, _ := Next(repo)
+	if n == nil || n.Question != "why?\n\nand how?" || len(n.Thread) != 2 {
+		t.Fatalf("Next() = %+v, want both messages as the question", n)
+	}
+
+	// While it is answered: asked next, once the answer is in
+	time.Sleep(5 * time.Millisecond)
+	Reply(repo, c.ID, "one more thing")
+	Reply(repo, c.ID, "and another")
+	if f, _ := Read(repo); f.Comments[0].Status != StatusInProgress {
+		t.Fatalf("status = %s, want it still in progress", f.Comments[0].Status)
+	}
+	more, err := SetAnswer(repo, c.ID, "because")
+	if more != 2 || err != nil {
+		t.Fatalf("SetAnswer() = %d, %v; want 2 more messages", more, err)
+	}
+	n, _ = Next(repo)
+	if n == nil || n.ID != c.ID || n.Question != "one more thing\n\nand another" || len(n.Thread) != 5 {
+		t.Fatalf("Next() after the answer = %+v, want what was added as the question", n)
+	}
+	if more, _ := SetAnswer(repo, c.ID, "done"); more != 0 {
+		t.Errorf("SetAnswer() = %d more, want none", more)
+	}
+	if f, _ := Read(repo); f.Comments[0].Status != StatusAnswered {
+		t.Errorf("status = %s, want answered", f.Comments[0].Status)
 	}
 }
