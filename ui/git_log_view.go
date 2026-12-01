@@ -400,7 +400,7 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 	statusView.SetBorderColor(borderColor)
 	statusView.SetBackgroundColor(util.BackgroundColor.ToTcellColor())
 
-	commitStatusMessage := "j/k:move  /:grep  !:exclude  e:fold  s:split  w:ws  V:select  c/v:editor  C-y:copy  t:terminal  Esc:back  q:quit"
+	commitStatusMessage := "j/k:move  /,?:grep  !:exclude  e:fold  s:split  w:ws  V:select  c/v:editor  C-y:copy  t:terminal  Esc:back  q:quit"
 	if reload != nil {
 		commitStatusMessage = strings.Replace(commitStatusMessage, "  Esc:back", "  r:reload  Esc:back", 1)
 	}
@@ -1062,6 +1062,7 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 		fileListKeyContext.reload = diffViewContext.reload
 	}
 
+	diffViewContext.grepDiffs = func(query string) { grepDiffsFor(fileListKeyContext, query) }
 	diffViewContext.filterFiles = func() {
 		startFilterInput(fileListKeyContext, filterInputFileName)
 	}

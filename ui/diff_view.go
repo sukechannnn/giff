@@ -98,6 +98,7 @@ type DiffViewContext struct {
 	switchBranch           func()          // if non-nil, 'b' lists the branches to switch to
 	toggleBlame            func()          // if non-nil, Ctrl+B shows or hides the blame of the file browser
 	filterFiles            func()          // if non-nil, Ctrl+F filters the file list by name from the diff pane
+	grepDiffs              func(string)    // if non-nil, '?' on the word cursor greps the file list for its word, as '/' there does
 	restoreStatus          func()          // if non-nil, restores this view's status instead of the main view's
 	resizeFileList         func(delta int) // resize file list width
 
@@ -396,6 +397,20 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 			// 'y' yanks the word, like a visual selection
 			if event.Key() == tcell.KeyRune && keyRune(event) == 'y' {
 				yankWord(ctx)
+				return nil
+			}
+			// '?' greps every diff for the word, as '/' in the file list does
+			if event.Key() == tcell.KeyRune && keyRune(event) == '?' {
+				if ctx.grepDiffs == nil {
+					return nil
+				}
+				word := ctx.word.text
+				clearWordCursor(ctx)
+				if hasLocalSearch(ctx) {
+					resetSearch(ctx)
+				}
+				focusFileList(ctx)
+				ctx.grepDiffs(word)
 				return nil
 			}
 			// 'l' / 'h' take in the next / previous word too
@@ -1671,6 +1686,23 @@ func hasLocalSearch(ctx *DiffViewContext) bool {
 		return true
 	}
 	return ctx.localSearch == *ctx.searchQuery && ctx.localSearchFile == *ctx.currentFile
+}
+
+// recountSearchMatches finds the matches of the search again, in the diff as
+// it is now: it was read again, and its rows are no longer those the matches
+// were found on. The cursor stays where it is.
+func recountSearchMatches(ctx *DiffViewContext) {
+	if *ctx.searchQuery == "" {
+		return
+	}
+	if inFileView(ctx) {
+		*ctx.searchMatches = searchInFileLines(*ctx.currentDiffText, *ctx.searchQuery)
+	} else {
+		*ctx.searchMatches = findSearchMatches(*ctx.currentDiffText, *ctx.isSplitView, ctx.foldState, *ctx.currentFile, ctx.repoRoot, *ctx.searchQuery)
+	}
+	if *ctx.searchMatchIndex >= len(*ctx.searchMatches) {
+		*ctx.searchMatchIndex = len(*ctx.searchMatches) - 1
+	}
 }
 
 // markLocalSearch notes that the search of the diff pane is its own

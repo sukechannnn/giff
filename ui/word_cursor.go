@@ -326,6 +326,6 @@ func showWordCursorStatus(ctx *DiffViewContext) {
 	if ctx.setGlobalStatusText == nil {
 		return
 	}
-	ctx.setGlobalStatusText(fmt.Sprintf("[white]/%s [%d/%d][-]  n/N:next/prev match  ]/[:next/prev word  l/h:extend right/left  go:definition  y:yank  Esc:cancel",
+	ctx.setGlobalStatusText(fmt.Sprintf("[white]/%s [%d/%d][-]  n/N:next/prev match  ]/[:next/prev word  l/h:extend right/left  ?:grep all  go:definition  y:yank  Esc:cancel",
 		tview.Escape(ctx.word.text), *ctx.searchMatchIndex+1, len(*ctx.searchMatches)))
 }

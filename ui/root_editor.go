@@ -22,7 +22,7 @@ var preferUnstagedSection bool = false
 
 // globalStatusView defined globally
 var globalStatusView *tview.TextView
-var fileListKeyMessage = "a:stage  A:stage file  d:discard  C-a:stage all  u:undo  C-r:redo  C-k:commit  C-j:amend  Tab:file  gg/G:top/end  H/L:dir  s:split  w:ws  /:grep  !:hide  C-f:filter  v:editor  c:code  C-l:log  pr:PR diff  ppr:PR + local  b:branch  o:open PR  I:comments  t:terminal  Y:copy  C-e/C-y:scroll  Enter:switch  q:quit"
+var fileListKeyMessage = "a:stage  A:stage file  d:discard  C-a:stage all  u:undo  C-r:redo  C-k:commit  C-j:amend  Tab:file  gg/G:top/end  H/L:dir  s:split  w:ws  /,?:grep  !:hide  C-f:filter  v:editor  c:code  C-l:log  pr:PR diff  ppr:PR + local  b:branch  o:open PR  I:comments  t:terminal  Y:copy  C-e/C-y:scroll  Enter:switch  q:quit"
 var diffViewKeyMessage = "a:stage lines  d:discard lines  A:stage file  u:undo  C-r:redo  V:select  g/G:top/end  /:search  ]/[:word  go:definition  C-o/C-i:back/forward  i:ask Claude/open comment  I:chat/comments  e:fold  s:split  w:ws  y:yank  Y:copy path  f:whole file  pr:PR diff  ppr:PR + local  b:branch  o:open PR  C-f:filter  C-e/C-y:scroll  Esc:back  q:quit"
 
 // restoreStatusFunc is called to restore the default status message (set by SetupRootEditor)
@@ -1582,6 +1582,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	switchBranchFunc := func() { switchBranchIn(mainFlex, nil) }
 	fileListKeyContext.switchBranch = switchBranchFunc
 	diffViewContext.switchBranch = switchBranchFunc
+	diffViewContext.grepDiffs = func(query string) { grepDiffsFor(fileListKeyContext, query) }
 	diffViewContext.filterFiles = func() {
 		startFilterInput(fileListKeyContext, filterInputFileName)
 	}
@@ -2035,6 +2036,11 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 								} else {
 									updateDiffViewWithoutCursor(diffView, currentDiffText, foldState, currentFile, repoRoot)
 								}
+								// What is searched for stays highlighted
+								if searchQuery != "" {
+									recountSearchMatches(diffViewContext)
+									redrawPaneAsIs(diffViewContext)
+								}
 							}
 						} else if currentFile != "" {
 							// If right pane is focused, update while preserving cursor position
@@ -2079,6 +2085,11 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 									updateSplitViewWithCursor(beforeView, afterView, currentDiffText, cursorY, foldState, currentFile, repoRoot)
 								} else {
 									updateDiffViewWithCursor(diffView, currentDiffText, cursorY, foldState, currentFile, repoRoot)
+								}
+								// What is searched for stays highlighted
+								if searchQuery != "" {
+									recountSearchMatches(diffViewContext)
+									redrawDiffPane(diffViewContext)
 								}
 							}
 						}

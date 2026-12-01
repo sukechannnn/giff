@@ -861,6 +861,21 @@ func clearDiffGrep(ctx *FileListKeyContext) {
 	}
 }
 
+// grepDiffsFor greps for query as typing it after '/' in the file list does
+func grepDiffsFor(ctx *FileListKeyContext, query string) {
+	if ctx.runDiffGrep == nil {
+		if ctx.updateGlobalStatus != nil {
+			ctx.updateGlobalStatus("There is no grep of the diffs here", "tomato")
+		}
+		return
+	}
+	*ctx.isFilterMode = false
+	ctx.filterInputKind = filterInputDiffGrep
+	ctx.filterInput = query
+	ctx.filterCursor = len([]rune(query))
+	applyDiffGrep(ctx)
+}
+
 // applyDiffGrep greps the changed lines of every pending diff and narrows the
 // file list to the files that match, annotating each with its hit count.
 func applyDiffGrep(ctx *FileListKeyContext) {
@@ -875,6 +890,9 @@ func applyDiffGrep(ctx *FileListKeyContext) {
 		showNarrowingStatus(ctx)
 		return
 	}
+
+	// Where the cursor was, to go back there when nothing matches
+	selection := *ctx.currentSelection
 
 	if err := ctx.runDiffGrep(ctx.filterInput); err != nil {
 		clearDiffGrep(ctx)
@@ -902,10 +920,27 @@ func applyDiffGrep(ctx *FileListKeyContext) {
 		// the grep query as the diff view's search query.
 		jumpFileListSelection(ctx, true)
 	} else {
-		// Nothing matched: no file to select, but the diff pane still needs to
-		// stop showing whichever file was there before.
-		*ctx.currentSelection = 0
+		// Nothing matched: the grep is dropped at once, as Esc would, for a
+		// grep left on would hide every file from the filter typed next
+		query := ctx.filterInput
+		clearDiffGrep(ctx)
+		ctx.filterInput = ""
+		ctx.filterCursor = 0
+		ctx.updateFileListView()
+		if selection >= len(*ctx.fileList) {
+			selection = len(*ctx.fileList) - 1
+		}
+		if selection < 0 {
+			selection = 0
+		}
+		*ctx.currentSelection = selection
+		ctx.updateFileListView()
 		ctx.updateSelectedFileDiff()
+		showNarrowingStatus(ctx)
+		if ctx.updateGlobalStatus != nil {
+			ctx.updateGlobalStatus(diffGrepPrompt+tview.Escape(query)+" [no match]", "tomato")
+		}
+		return
 	}
 
 	// The query stays in the status bar from here until Esc clears the grep.
@@ -1459,7 +1494,7 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 					}
 				}
 				return nil
-			case '/':
+			case '/', '?':
 				// Grep the diffs: the pending ones, or those of the commit or
 				// pull request being viewed. The file browser greps its files.
 				kind := filterInputDiffGrep

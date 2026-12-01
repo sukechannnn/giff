@@ -110,6 +110,7 @@ func applyReadOnlyReload(s readOnlyReloadState, newFiles []FileEntry, newDiff st
 	*s.isSelecting = false
 	*s.selectStart = -1
 	*s.selectEnd = -1
+	recountSearchMatches(s.diffContext)
 	if s.diffContext.viewUpdater != nil {
 		s.diffContext.viewUpdater.UpdateWithCursor(newDiff, *s.cursorY)
 	}
