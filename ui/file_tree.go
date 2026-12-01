@@ -732,6 +732,8 @@ type FileListKeyContext struct {
 	openTerminal           func()          // if non-nil, opens terminal command input
 	openPRDiff             func()          // if non-nil, opens the pull request diff ('pr')
 	pPressedAt             time.Time       // when 'p' was pressed, for the 'pr' sequence
+	openLinkedPR           func()          // if non-nil, opens the linked diff ('ppr')
+	pCount                 int             // how many 'p' in a row, for 'pr' and 'ppr'
 	reload                 func()          // if non-nil, 'r' re-reads a read-only diff that can change
 	restoreStatus          func()          // if non-nil, restores this view's status instead of the main view's
 	toggleFileBrowser      func()          // if non-nil, toggles file browser mode
@@ -1326,6 +1328,12 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 				applyUndoRedoInFileList(ctx, ctx.undoStack.Undo, "undo")
 				return nil
 			case 'p':
+				// p starts 'pr', pp starts 'ppr'
+				if time.Since(ctx.pPressedAt) < 500*time.Millisecond {
+					ctx.pCount++
+				} else {
+					ctx.pCount = 1
+				}
 				ctx.pPressedAt = time.Now()
 				return nil
 			case 'b':
@@ -1338,10 +1346,17 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 				openBranchInBrowser(ctx.app, ctx.repoRoot, ctx.updateGlobalStatus)
 				return nil
 			case 'r':
-				// pr -> pull request diff; a lone r reloads the pull request diff
-				if ctx.openPRDiff != nil && time.Since(ctx.pPressedAt) < 500*time.Millisecond {
+				// pr -> pull request diff, ppr -> the linked diff; a lone r
+				// reloads the pull request diff
+				if time.Since(ctx.pPressedAt) < 500*time.Millisecond && (ctx.openPRDiff != nil || ctx.openLinkedPR != nil) {
+					linked := ctx.pCount >= 2 && ctx.openLinkedPR != nil
 					ctx.pPressedAt = time.Time{}
-					ctx.openPRDiff()
+					ctx.pCount = 0
+					if linked {
+						ctx.openLinkedPR()
+					} else if ctx.openPRDiff != nil {
+						ctx.openPRDiff()
+					}
 				} else if ctx.reload != nil {
 					ctx.reload()
 				}

@@ -74,6 +74,65 @@ func branchMatches(b git.Branch, query string) bool {
 	return strings.Contains(strings.ToLower(text), query)
 }
 
+// showNotice shows text in a box over view, for the views that do not show
+// the status line of the main view. It returns fail, which turns the box
+// into a message that any key dismisses, and done, which takes the box away;
+// both give the keys back to focusBack. hold keeps the box, with another
+// text and the keys, until another view takes the place of this one.
+func showNotice(app *tview.Application, view, focusBack tview.Primitive, text string) (fail func(text string), done func(), hold func(text string)) {
+	background := util.ModalBackgroundColor.ToTcellColor()
+	box := tview.NewTextView().SetDynamicColors(true).SetTextAlign(tview.AlignCenter)
+	box.SetBackgroundColor(background)
+	box.SetBorder(true).SetBorderColor(tcell.GetColor(string(util.CommitAreaBorderColor)))
+	box.SetText("[dimgray]" + text + "[-]")
+	rows := tview.NewFlex().SetDirection(tview.FlexRow)
+	closed := false
+	done = func() {
+		if closed {
+			return
+		}
+		closed = true
+		app.SetRoot(view, true)
+		app.SetFocus(focusBack)
+	}
+	fail = func(text string) {
+		if closed {
+			return
+		}
+		// A message of several lines, such as the files in the way of a
+		// checkout, is shown whole and from the left
+		if lines := strings.Count(text, "\n") + 1; lines > 1 {
+			box.SetTextAlign(tview.AlignLeft)
+			rows.ResizeItem(box, lines+2, 0)
+		}
+		box.SetText("[tomato]" + text + "[-]")
+		box.SetTitle(" press any key ")
+		box.SetInputCapture(func(*tcell.EventKey) *tcell.EventKey {
+			done()
+			return nil
+		})
+	}
+	hold = func(text string) {
+		box.SetText("[dimgray]" + text + "[-]")
+		app.SetFocus(box)
+	}
+	// Keys wait until the box is gone
+	box.SetInputCapture(func(*tcell.EventKey) *tcell.EventKey { return nil })
+	rows.AddItem(nil, 0, 1, false).
+		AddItem(box, 3, 0, true).
+		AddItem(nil, 0, 1, false)
+	modal := tview.NewFlex().
+		AddItem(nil, 0, 1, false).
+		AddItem(rows, 0, 8, true).
+		AddItem(nil, 0, 1, false)
+	pages := tview.NewPages().
+		AddPage("main", view, true, true).
+		AddPage("notice", modal, true, true)
+	app.SetRoot(pages, true)
+	app.SetFocus(box)
+	return fail, done, hold
+}
+
 // showBranchPicker lists branches over mainView. Enter calls onPick with the
 // selected one, Esc closes the picker and gives focus back to focusBack, and
 // '/' narrows the list by name or pull request. It returns what lists the

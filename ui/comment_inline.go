@@ -65,33 +65,45 @@ func refreshCommentPanes() {
 			continue
 		}
 		seen[ctx] = true
-		if ctx.redrawComments != nil {
-			ctx.redrawComments()
-			continue
-		}
-		if ctx.viewUpdater == nil || ctx.currentFile == nil || *ctx.currentFile == "" || ctx.currentDiffText == nil {
-			continue
-		}
-		if ctx.leftPaneFocused == nil || !*ctx.leftPaneFocused {
-			redrawDiffPane(ctx)
-			continue
-		}
-		// Without the cursor, where the file list left the scroll
-		views := []*tview.TextView{ctx.diffView}
-		if *ctx.isSplitView && !inFileView(ctx) {
-			views = []*tview.TextView{ctx.beforeView, ctx.afterView}
-		}
-		rows, cols := make([]int, len(views)), make([]int, len(views))
-		for i, v := range views {
-			rows[i], cols[i] = v.GetScrollOffset()
-		}
-		ctx.viewUpdater.UpdateWithoutCursor(*ctx.currentDiffText)
-		for i, v := range views {
-			v.ScrollTo(rows[i], cols[i])
-		}
+		redrawPaneAsIs(ctx)
 	}
 	if commentChatRefresh != nil {
 		commentChatRefresh()
+	}
+}
+
+// redrawPaneAsIs draws the diff pane of ctx again where it is: with its
+// cursor when it has the keys, and where the file list left its scroll
+// otherwise
+func redrawPaneAsIs(ctx *DiffViewContext) {
+	if ctx.redrawComments != nil {
+		ctx.redrawComments()
+		return
+	}
+	if ctx.viewUpdater == nil || ctx.currentFile == nil || *ctx.currentFile == "" || ctx.currentDiffText == nil {
+		return
+	}
+	if ctx.leftPaneFocused == nil || !*ctx.leftPaneFocused {
+		redrawDiffPane(ctx)
+		return
+	}
+	views := []*tview.TextView{ctx.diffView}
+	if *ctx.isSplitView && !inFileView(ctx) {
+		views = []*tview.TextView{ctx.beforeView, ctx.afterView}
+	}
+	rows, cols := make([]int, len(views)), make([]int, len(views))
+	for i, v := range views {
+		rows[i], cols[i] = v.GetScrollOffset()
+	}
+	if ctx.searchQuery != nil && *ctx.searchQuery != "" && ctx.cursorY != nil {
+		// What the file list greps stays highlighted, with the cursor on
+		// the match it is on
+		ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
+	} else {
+		ctx.viewUpdater.UpdateWithoutCursor(*ctx.currentDiffText)
+	}
+	for i, v := range views {
+		v.ScrollTo(rows[i], cols[i])
 	}
 }
 
@@ -240,7 +252,8 @@ func decorateComments(view *tview.TextView, cursorY int) {
 		ctx.commentOpen = false
 	}
 	rows := commentRows(ctx)
-	if len(rows) == 0 && ctx.commentEditing == nil {
+	localAfter, localBefore := localRows(ctx)
+	if len(rows) == 0 && ctx.commentEditing == nil && len(localAfter) == 0 && len(localBefore) == 0 {
 		return
 	}
 
@@ -250,10 +263,23 @@ func decorateComments(view *tview.TextView, cursorY int) {
 	}
 	mainText := texts[len(texts)-1]
 
-	// The mark on the line numbers
+	// The mark on the line numbers: of the comments, then of what is not
+	// pushed yet where no comment has taken its place
 	for r, cs := range rows {
 		if r < len(mainText) {
 			mainText[r] = strings.Replace(mainText[r], "│", commentMark(cs), 1)
+		}
+	}
+	for r := range localAfter {
+		if r < len(mainText) {
+			mainText[r] = strings.Replace(mainText[r], "│", localMark, 1)
+		}
+	}
+	if len(texts) > 1 {
+		for r := range localBefore {
+			if r < len(texts[0]) {
+				texts[0][r] = strings.Replace(texts[0][r], "│", localMark, 1)
+			}
 		}
 	}
 

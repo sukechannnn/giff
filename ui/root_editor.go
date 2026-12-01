@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -21,8 +22,8 @@ var preferUnstagedSection bool = false
 
 // globalStatusView defined globally
 var globalStatusView *tview.TextView
-var fileListKeyMessage = "a:stage  A:stage file  d:discard  C-a:stage all  u:undo  C-r:redo  C-k:commit  C-j:amend  Tab:file  gg/G:top/end  H/L:dir  s:split  w:ws  /:grep  !:hide  C-f:filter  v:editor  c:code  C-l:log  pr:PR diff  b:branch  o:open PR  I:comments  t:terminal  Y:copy  C-e/C-y:scroll  Enter:switch  q:quit"
-var diffViewKeyMessage = "a:stage lines  d:discard lines  A:stage file  u:undo  C-r:redo  V:select  g/G:top/end  /:search  ]/[:word  go:definition  C-o/C-i:back/forward  i:ask Claude/open comment  I:chat/comments  e:fold  s:split  w:ws  y:yank  Y:copy path  f:whole file  pr:PR diff  b:branch  o:open PR  C-f:filter  C-e/C-y:scroll  Esc:back  q:quit"
+var fileListKeyMessage = "a:stage  A:stage file  d:discard  C-a:stage all  u:undo  C-r:redo  C-k:commit  C-j:amend  Tab:file  gg/G:top/end  H/L:dir  s:split  w:ws  /:grep  !:hide  C-f:filter  v:editor  c:code  C-l:log  pr:PR diff  ppr:PR + local  b:branch  o:open PR  I:comments  t:terminal  Y:copy  C-e/C-y:scroll  Enter:switch  q:quit"
+var diffViewKeyMessage = "a:stage lines  d:discard lines  A:stage file  u:undo  C-r:redo  V:select  g/G:top/end  /:search  ]/[:word  go:definition  C-o/C-i:back/forward  i:ask Claude/open comment  I:chat/comments  e:fold  s:split  w:ws  y:yank  Y:copy path  f:whole file  pr:PR diff  ppr:PR + local  b:branch  o:open PR  C-f:filter  C-e/C-y:scroll  Esc:back  q:quit"
 
 // restoreStatusFunc is called to restore the default status message (set by SetupRootEditor)
 var restoreStatusFunc func()
@@ -894,8 +895,20 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	// Set below: switches branches from the view shown over the main one,
 	// and calls then once switched
 	var switchBranchIn func(view tview.Primitive, then func())
+	// reopening is set while a view opens anew for the branch switched to:
+	// the old one leaves without showing the main view, and the new one
+	// takes its place, or the main view does if it cannot open
+	reopening := false
+	backToMain := func(quiet bool) {
+		if quiet {
+			app.SetRoot(mainFlex, true)
+			app.SetFocus(fileListView)
+		}
+	}
 	var openPRDiffFunc func()
 	openPRDiffFunc = func() {
+		quiet := reopening
+		reopening = false
 		globalStatusView.SetText("[dimgray]Loading the pull request diff...[-]")
 		go func() {
 			base, err := git.PRBaseRef(repoRoot)
@@ -905,17 +918,22 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 			}
 			app.QueueUpdateDraw(func() {
 				if err != nil {
+					backToMain(quiet)
 					updateGlobalStatus(err.Error(), "tomato")
 					return
 				}
 				files := parseNameStatus(output)
 				if len(files) == 0 {
+					backToMain(quiet)
 					updateGlobalStatus("No changes against "+base, "tomato")
 					return
 				}
 				restoreStatusFunc()
 
 				focusBefore := app.GetFocus()
+				if quiet {
+					focusBefore = fileListView
+				}
 				prView := tview.NewFlex()
 				showReadOnlyDiff(app, prView, repoRoot, "PR: "+base+"...HEAD", "PR", "PR diff "+base+"...HEAD", true, files, func(opts []string, paths ...string) []string {
 					extra := append(append([]string{}, opts...), "--")
@@ -929,15 +947,109 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 				}, func(leave func()) {
 					// The pull request diff of the branch switched to
 					switchBranchIn(prView, func() {
+						reopening = true
 						leave()
-						app.SetFocus(fileListView)
 						openPRDiffFunc()
 					})
-				}, func() {
+				}, nil, func() {
+					if reopening {
+						return
+					}
 					app.SetRoot(mainFlex, true)
 					app.SetFocus(focusBefore)
 				})
 				app.SetRoot(prView, true)
+			})
+		}()
+	}
+
+	// Linked diff callback ('ppr', shared between diff view and file list):
+	// the pull request diff and the local changes as one, from where the
+	// branch forked off its base up to the working tree, with what is not
+	// pushed yet marked. Its lines are those of the files as they are, so
+	// the comments for Claude Code stay on them, and what Claude Code changes
+	// shows where it is being read.
+	var openLinkedPRFunc func()
+	openLinkedPRFunc = func() {
+		quiet := reopening
+		reopening = false
+		globalStatusView.SetText("[dimgray]Loading the pull request diff and the local changes...[-]")
+		go func() {
+			base, err := git.PRBaseRef(repoRoot)
+			mergeBase := ""
+			if err == nil {
+				mergeBase, err = git.MergeBase(repoRoot, base)
+			}
+			// The untracked files, which git diff does not know: read from
+			// the reload as well, off the UI goroutine
+			var mu sync.Mutex
+			untracked := map[string]bool{}
+			listFiles := func() ([]FileEntry, error) {
+				output, others, err := git.GetLinkedChangedFiles(mergeBase, repoRoot)
+				if err != nil {
+					return nil, err
+				}
+				files := parseNameStatus(output)
+				set := map[string]bool{}
+				for _, path := range others {
+					set[path] = true
+					files = append(files, FileEntry{Path: path, StageStatus: "commit", ChangeStatus: "added"})
+				}
+				mu.Lock()
+				untracked = set
+				mu.Unlock()
+				return files, nil
+			}
+			isUntracked := func(path string) bool {
+				mu.Lock()
+				defer mu.Unlock()
+				return untracked[path]
+			}
+			var files []FileEntry
+			if err == nil {
+				files, err = listFiles()
+			}
+			app.QueueUpdateDraw(func() {
+				if err != nil {
+					backToMain(quiet)
+					updateGlobalStatus(err.Error(), "tomato")
+					return
+				}
+				if len(files) == 0 {
+					backToMain(quiet)
+					updateGlobalStatus("No changes against "+base+", committed or not", "tomato")
+					return
+				}
+				restoreStatusFunc()
+
+				focusBefore := app.GetFocus()
+				if quiet {
+					focusBefore = fileListView
+				}
+				linkedView := tview.NewFlex()
+				showReadOnlyDiff(app, linkedView, repoRoot, "PR + local: "+base, "PR + local", "PR diff "+base+" with the local changes", true, files, func(opts []string, paths ...string) []string {
+					extra := append(append([]string{}, opts...), "--")
+					return git.LinkedDiffArgs(mergeBase, append(extra, paths...)...)
+				}, listFiles, func(leave func()) {
+					// The linked diff of the branch switched to
+					switchBranchIn(linkedView, func() {
+						reopening = true
+						leave()
+						openLinkedPRFunc()
+					})
+				}, &linkedDiff{
+					untracked: isUntracked,
+					localChange: func(path string) git.LocalChange {
+						return git.LocalChanges(repoRoot, mergeBase, git.PushedCommit(repoRoot), path, isUntracked(path))
+					},
+				}, func() {
+					if reopening {
+						return
+					}
+					app.SetRoot(mainFlex, true)
+					app.SetFocus(focusBefore)
+				})
+				app.SetRoot(linkedView, true)
 			})
 		}()
 	}
@@ -1024,6 +1136,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		updateStatusTitle:      updateStatusTitle,
 		openTerminal:           openTerminalFunc,
 		openPRDiff:             openPRDiffFunc,
+		openLinkedPR:           openLinkedPRFunc,
 		resizeFileList: func(delta int) {
 			newFileRatio := fileListRatio + delta
 			newDiffRatio := diffViewRatio - delta
@@ -1103,6 +1216,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		},
 		openTerminal:      openTerminalFunc,
 		openPRDiff:        openPRDiffFunc,
+		openLinkedPR:      openLinkedPRFunc,
 		isFileBrowserMode: &isFileBrowserMode,
 		resizeFileList: func(delta int) {
 			newFileRatio := fileListRatio + delta
@@ -1354,17 +1468,37 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		// requests: without it, it would be another list. From then on it
 		// shows at once with what GitHub told last, and is brought up to
 		// date when the answer is in.
+		// What is going on, and what went wrong, is told on the status line
+		// of the main view, or in a box over a view that does not show it
+		progress := func(text string) (fail func(string), done func(), hold func(string)) {
+			if view == tview.Primitive(mainFlex) {
+				globalStatusView.SetText("[dimgray]" + text + "[-]")
+				return func(text string) {
+					// The status line has one line
+					if strings.Contains(text, "\n") {
+						restoreStatusFunc()
+						fail, _, _ := showNotice(app, view, app.GetFocus(), "")
+						fail(text)
+						return
+					}
+					updateGlobalStatus(text, "tomato")
+				}, func() {}, func(string) {}
+			}
+			return showNotice(app, view, app.GetFocus(), text)
+		}
 		local, err := git.ReadLocalBranches(repoRoot)
 		if err != nil {
-			updateGlobalStatus(err.Error(), "tomato")
+			fail, _, _ := progress("")
+			fail(tview.Escape(err.Error()))
 			return
 		}
 		onPick := func(b git.Branch) {
 			if b.Current {
-				updateGlobalStatus("Already on "+tview.Escape(b.Name), "tomato")
+				fail, _, _ := progress("")
+				fail("Already on " + tview.Escape(b.Name))
 				return
 			}
-			globalStatusView.SetText("[dimgray]Switching to " + tview.Escape(b.Name) + "...[-]")
+			fail, done, hold := progress("Switching to " + tview.Escape(b.Name) + "...")
 			go func() {
 				err := git.SwitchBranch(repoRoot, b)
 				app.QueueUpdateDraw(func() {
@@ -1372,11 +1506,21 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 						// Which worktree has the branch is all there is to tell
 						var inUse *git.WorktreeInUseError
 						if errors.As(err, &inUse) {
-							updateGlobalStatus("Cannot switch: in use by the worktree "+tview.Escape(inUse.Short), "tomato")
+							fail("Cannot switch: in use by the worktree " + tview.Escape(inUse.Short))
 							return
 						}
-						updateGlobalStatus("Failed to switch to "+tview.Escape(b.Name)+": "+tview.Escape(err.Error()), "tomato")
+						reason, sep := err.Error(), ": "
+						if strings.Contains(reason, "\n") {
+							sep = "\n"
+						}
+						fail("Failed to switch to " + tview.Escape(b.Name) + sep + tview.Escape(reason))
 						return
+					}
+					// A view that opens anew for the branch stays behind the
+					// box until the new one is read, rather than giving way
+					// to the main view for a moment
+					if then == nil {
+						done()
 					}
 					if isFileBrowserMode {
 						exitFileBrowser()
@@ -1395,12 +1539,14 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 					updateGlobalStatus(message, "forestgreen")
 					if then != nil {
 						then()
+						hold("Loading " + tview.Escape(b.Name) + "...")
 					}
 				})
 			}()
 		}
 		focusBack := app.GetFocus()
 		var update func([]git.Branch, bool)
+		failLoading, doneLoading := func(string) {}, func() {}
 		// others reports whether there is a branch to switch to
 		others := func(branches []git.Branch) bool {
 			for _, b := range branches {
@@ -1413,7 +1559,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		if branches := local.With(pullRequestsSeen); pullRequestsAsked && others(branches) {
 			update = showBranchPicker(app, view, focusBack, branches, local.Current, true, onPick)
 		} else {
-			globalStatusView.SetText("[dimgray]Loading the branches...[-]")
+			failLoading, doneLoading, _ = progress("Loading the branches...")
 		}
 		go func() {
 			prs := git.PullRequests(repoRoot)
@@ -1424,8 +1570,9 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 				case update != nil:
 					update(branches, false)
 				case !others(branches):
-					updateGlobalStatus("There is no other branch to switch to", "tomato")
+					failLoading("There is no other branch to switch to")
 				default:
+					doneLoading()
 					restoreStatusFunc()
 					showBranchPicker(app, view, focusBack, branches, local.Current, false, onPick)
 				}

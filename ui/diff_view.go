@@ -120,6 +120,13 @@ type DiffViewContext struct {
 	// it is another one's, remembering where it was called from; false when
 	// the diffs do not show loc
 	jumpInDiff func(loc git.Location) bool
+	// localChange, in the linked diff, tells what of the diff shown is not
+	// pushed yet, to mark; false while it is not known for the file shown
+	localChange func() (git.LocalChange, bool)
+	// openLinkedPR, if non-nil, opens the linked diff ('ppr'): the pull
+	// request diff and the local changes as one
+	openLinkedPR func()
+	pCount       int // how many 'p' in a row, for 'pr' and 'ppr'
 	// jumpPointNow tells where the cursor is, and recordJump remembers a
 	// place for Ctrl+O to go back to: the moves that leap, such as n and G,
 	// are jumps too, as in Vim
@@ -573,6 +580,12 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 				}
 				return nil
 			case 'p':
+				// p starts 'pr', pp starts 'ppr'
+				if time.Since(ctx.pPressedAt) < 500*time.Millisecond {
+					ctx.pCount++
+				} else {
+					ctx.pCount = 1
+				}
 				ctx.pPressedAt = time.Now()
 				return nil
 			case 'b':
@@ -585,10 +598,17 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 				openBranchInBrowser(ctx.app, ctx.repoRoot, ctx.updateGlobalStatus)
 				return nil
 			case 'r':
-				// pr -> pull request diff; a lone r reloads the pull request diff
-				if ctx.openPRDiff != nil && time.Since(ctx.pPressedAt) < 500*time.Millisecond {
+				// pr -> pull request diff, ppr -> the linked diff; a lone r
+				// reloads the pull request diff
+				if time.Since(ctx.pPressedAt) < 500*time.Millisecond && (ctx.openPRDiff != nil || ctx.openLinkedPR != nil) {
+					linked := ctx.pCount >= 2 && ctx.openLinkedPR != nil
 					ctx.pPressedAt = time.Time{}
-					ctx.openPRDiff()
+					ctx.pCount = 0
+					if linked {
+						ctx.openLinkedPR()
+					} else if ctx.openPRDiff != nil {
+						ctx.openPRDiff()
+					}
 				} else if ctx.reload != nil {
 					ctx.reload()
 				}
@@ -648,15 +668,7 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 				return nil
 			case 'l':
 				// Scroll right
-				if *ctx.isSplitView {
-					row, col := ctx.beforeView.GetScrollOffset()
-					ctx.beforeView.ScrollTo(row, col+4)
-					row2, _ := ctx.afterView.GetScrollOffset()
-					ctx.afterView.ScrollTo(row2, col+4)
-				} else {
-					row, col := ctx.diffView.GetScrollOffset()
-					ctx.diffView.ScrollTo(row, col+4)
-				}
+				scrollDiffPaneSideways(ctx, 4)
 				return nil
 			case 'V':
 				// Shift+V to start selection mode
@@ -1625,6 +1637,20 @@ func performSearch(ctx *DiffViewContext) {
 		}
 		ctx.setGlobalStatusText(fmt.Sprintf("[tomato]/%s [no match][-]", tview.Escape(query)))
 	}
+}
+
+// scrollDiffPaneSideways scrolls the diff pane by columns, to the right or,
+// below zero, to the left
+func scrollDiffPaneSideways(ctx *DiffViewContext, columns int) {
+	if *ctx.isSplitView {
+		row, col := ctx.beforeView.GetScrollOffset()
+		ctx.beforeView.ScrollTo(row, max(col+columns, 0))
+		row2, _ := ctx.afterView.GetScrollOffset()
+		ctx.afterView.ScrollTo(row2, max(col+columns, 0))
+		return
+	}
+	row, col := ctx.diffView.GetScrollOffset()
+	ctx.diffView.ScrollTo(row, max(col+columns, 0))
 }
 
 // grepFileWalkEnabled reports whether n/N may cross file boundaries, which only

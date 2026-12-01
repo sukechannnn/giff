@@ -312,7 +312,7 @@ func (glv *GitLogView) showCommitDetails() {
 		args := append([]string{"show", "--format="}, opts...)
 		args = append(args, commitHash, "--")
 		return append(args, paths...)
-	}, nil, nil, glv.backToLog)
+	}, nil, nil, nil, glv.backToLog)
 	glv.showingCommit = true
 }
 
@@ -328,11 +328,18 @@ func (glv *GitLogView) showCommitDetails() {
 // With workTree, the after side of the diff is the working tree, as in the
 // pull request diff of the branch checked out, so 'f' shows the whole file
 // there and 'go' jumps to a definition.
-func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string, title string, mode string, commentView string, workTree bool, files []FileEntry, diffArgs func(opts []string, paths ...string) []string, reload func() ([]FileEntry, error), switchBranch func(leave func()), onEsc func()) {
-	// Leaving the view, its diff pane no longer shows the comments
+func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string, title string, mode string, commentView string, workTree bool, files []FileEntry, diffArgs func(opts []string, paths ...string) []string, reload func() ([]FileEntry, error), switchBranch func(leave func()), linked *linkedDiff, onEsc func()) {
+	// Leaving the view, its diff pane no longer shows the comments, and the
+	// linked diff is no longer read again
 	var commentPane *DiffViewContext
+	stopReload := make(chan struct{})
 	leave := onEsc
+	left := false
 	onEsc = func() {
+		if !left {
+			left = true
+			close(stopReload)
+		}
 		if commentPane != nil {
 			unregisterCommentViews(commentPane)
 		}
@@ -403,6 +410,10 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 	if switchBranch != nil {
 		commitStatusMessage = strings.Replace(commitStatusMessage, "  t:terminal", "  b:branch  t:terminal", 1)
 	}
+	if linked != nil {
+		// It follows the files by itself
+		commitStatusMessage = localMark + ":not pushed  " + strings.Replace(commitStatusMessage, "  r:reload", "", 1)
+	}
 	statusView.SetText(commitStatusMessage)
 
 	contentFlex := tview.NewFlex()
@@ -452,8 +463,21 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 	var searchCursorYBeforeSearch int
 	foldState := NewFoldState()
 
-	// Diff retrieval callback (git show)
-	updateDiffText := func(filePath, status, repo string, out *string, ignoreWhitespace bool) {
+	// readDiff returns the diff of a file
+	readDiff := func(filePath string, ignoreWhitespace bool) string {
+		// An untracked file of the linked diff is added whole
+		if linked != nil && linked.untracked(filePath) {
+			if isBinary, err := util.IsBinaryFile(filePath, repoRoot); err != nil {
+				return ""
+			} else if isBinary {
+				return util.FormatBinaryNotice(filePath)
+			}
+			content, err := util.ReadFileContent(filePath, repoRoot)
+			if err != nil {
+				return ""
+			}
+			return util.FormatAsAddedLines(content, filePath)
+		}
 		var opts []string
 		if ignoreWhitespace {
 			opts = append(opts, "-w")
@@ -462,12 +486,25 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 		cmd.Dir = repoRoot
 		output, err := cmd.CombinedOutput()
 		if err != nil {
-			*out = ""
-			return
+			return ""
 		}
-		*out = strings.TrimLeft(string(output), "\n")
-		if util.IsBinaryDiff(*out) {
-			*out = util.FormatBinaryNotice(filePath)
+		text := strings.TrimLeft(string(output), "\n")
+		if util.IsBinaryDiff(text) {
+			text = util.FormatBinaryNotice(filePath)
+		}
+		return text
+	}
+
+	// What of the diff shown is not pushed yet, in the linked diff, and
+	// the file it is known for
+	var localChange git.LocalChange
+	var localChangeFile string
+
+	// Diff retrieval callback (git show)
+	updateDiffText := func(filePath, status, repo string, out *string, ignoreWhitespace bool) {
+		*out = readDiff(filePath, ignoreWhitespace)
+		if linked != nil {
+			localChange, localChangeFile = linked.localChange(filePath), filePath
 		}
 	}
 
@@ -964,7 +1001,7 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 	}
 
 	if reload != nil {
-		setupReadOnlyReload(readOnlyReloadState{
+		reloadState := readOnlyReloadState{
 			app:          app,
 			reload:       reload,
 			files:        &files,
@@ -994,7 +1031,25 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 			updateGlobalStatus:     updateGlobalStatus,
 			restoreStatus:          restoreStatus,
 			fileListContext:        fileListKeyContext,
-		})
+		}
+		setupReadOnlyReload(reloadState)
+		// The linked diff follows the files as they change
+		if linked != nil {
+			hasKeys := func() bool {
+				// Not the primitive in focus itself: it may be a wrapper of
+				// one of these
+				for _, p := range []tview.Primitive{fileListView, diffView, beforeView, afterView} {
+					if p.HasFocus() {
+						return true
+					}
+				}
+				return false
+			}
+			startLinkedReload(app, reloadState, linked, stopReload, hasKeys,
+				func(path string) string { return readDiff(path, ignoreWhitespace) },
+				func() (git.LocalChange, string) { return localChange, localChangeFile },
+				func(c git.LocalChange, path string) { localChange, localChangeFile = c, path })
+		}
 	}
 
 	// 'r' re-reads the diff of the file selected in the list
@@ -1012,6 +1067,13 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 	}
 	diffViewContext.commentView = func() string { return commentView }
 	commentPane = diffViewContext
+	if linked != nil {
+		diffViewContext.localChange = func() (git.LocalChange, bool) {
+			return localChange, localChangeFile == currentFile
+		}
+		// The first file was drawn before its marks could be
+		redrawPaneAsIs(diffViewContext)
+	}
 	// 'b' switches branches, leaving this view for that of the branch
 	// switched to
 	if switchBranch != nil {
