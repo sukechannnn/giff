@@ -1797,9 +1797,16 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 						// and the view in front stops answering. The caches
 						// are left as they are, so the refresh comes once the
 						// main view has the keys again.
-						switch app.GetFocus() {
-						case fileListView, diffView, beforeView, afterView, splitViewFlex, unifiedViewFlex:
-						default:
+						// Asked of the panes rather than of what has the
+						// focus, which may be a wrapper of one of them
+						mainHasKeys := false
+						for _, p := range []tview.Primitive{fileListView, diffView, beforeView, afterView, splitViewFlex, unifiedViewFlex} {
+							if p.HasFocus() {
+								mainHasKeys = true
+								break
+							}
+						}
+						if !mainHasKeys {
 							return
 						}
 
