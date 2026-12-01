@@ -53,6 +53,7 @@ func newTerminalPane(app *tview.Application, repoRoot string) *terminalPane {
 			Background(util.BackgroundColor.ToTcellColor()))
 	t.input.SetBackgroundColor(util.BackgroundColor.ToTcellColor())
 	t.input.SetBorder(false)
+	pasteAtOnce(app, t.input)
 
 	t.output = tview.NewTextView().
 		SetDynamicColors(true).

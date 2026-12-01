@@ -101,6 +101,7 @@ func showBranchPicker(app *tview.Application, mainView, focusBack tview.Primitiv
 	list.SetBlurFunc(func() { list.SetSelectedBackgroundColor(tcell.GetColor(string(util.NotSelectedFileLineColor))) })
 
 	filter := tview.NewInputField().SetLabel("/")
+	pasteAtOnce(app, filter)
 	filter.SetBackgroundColor(background)
 	filter.SetLabelStyle(tcell.StyleDefault.Foreground(util.MainTextColor.ToTcellColor()).Background(background))
 	filter.SetFieldStyle(tcell.StyleDefault.Foreground(util.MainTextColor.ToTcellColor()).Background(background))

@@ -85,6 +85,7 @@ func showCommentChat(ctx *DiffViewContext, id string) {
 	history.SetBackgroundColor(background)
 
 	input := tview.NewTextArea()
+	pasteAtOnce(ctx.app, input)
 	input.SetTextStyle(tcell.StyleDefault.Foreground(util.MainTextColor.ToTcellColor()).Background(background))
 	input.SetPlaceholderStyle(tcell.StyleDefault.Foreground(util.PlaceholderColor.ToTcellColor()).Background(background))
 	input.SetBackgroundColor(background)

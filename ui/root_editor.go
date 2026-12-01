@@ -331,6 +331,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	// Commit message input area
 	commitTextArea := tview.NewTextArea().
 		SetPlaceholder("Enter commit message (Option+Enter to commit, Ctrl+O to return, Ctrl+L to file list, Esc to cancel)")
+	pasteAtOnce(app, commitTextArea)
 
 	// TextArea style settings
 	// Text style (for input characters)

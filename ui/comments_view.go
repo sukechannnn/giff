@@ -209,6 +209,7 @@ func showCommentInput(ctx *DiffViewContext, title string, row int, save func(str
 	background := util.ModalBackgroundColor.ToTcellColor()
 
 	input := tview.NewTextArea().SetPlaceholder("Ask Claude Code about these lines, or ask it to change them")
+	pasteAtOnce(ctx.app, input)
 	input.SetTextStyle(tcell.StyleDefault.Foreground(util.MainTextColor.ToTcellColor()).Background(background))
 	input.SetPlaceholderStyle(tcell.StyleDefault.Foreground(util.PlaceholderColor.ToTcellColor()).Background(background))
 	input.SetBackgroundColor(background)
@@ -287,6 +288,10 @@ func (a *anchoredBox) HasFocus() bool { return a.inner.HasFocus() }
 
 func (a *anchoredBox) InputHandler() func(event *tcell.EventKey, setFocus func(p tview.Primitive)) {
 	return a.inner.InputHandler()
+}
+
+func (a *anchoredBox) PasteHandler() func(text string, setFocus func(p tview.Primitive)) {
+	return a.inner.PasteHandler()
 }
 
 func (a *anchoredBox) MouseHandler() func(action tview.MouseAction, event *tcell.EventMouse, setFocus func(p tview.Primitive)) (bool, tview.Primitive) {
