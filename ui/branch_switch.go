@@ -7,6 +7,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 	"github.com/sukechannnn/giff/git"
+	"github.com/sukechannnn/giff/ui/commands"
 	"github.com/sukechannnn/giff/util"
 )
 
@@ -20,7 +21,7 @@ func branchLabel(b git.Branch) string {
 	label := "  " + tview.Escape(b.Name)
 	switch {
 	case b.Current:
-		label = "[forestgreen]●[-] " + tview.Escape(b.Name)
+		label = "[#8a6d00]●[-] " + tview.Escape(b.Name)
 	case b.SameIssue:
 		label = "[gold]●[-] " + tview.Escape(b.Name)
 	}
@@ -192,8 +193,20 @@ func showBranchPicker(app *tview.Application, mainView, focusBack tview.Primitiv
 			onPick(shown[i])
 		}
 	})
+	// copied tells in the title of the picker what y copied
+	var copied func(text string)
 	list.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		switch {
+		case event.Key() == tcell.KeyRune && keyRune(event) == 'y':
+			// The name of the branch, to paste elsewhere
+			if i := list.GetCurrentItem(); i >= 0 && i < len(shown) {
+				if err := commands.CopyToClipboard(shown[i].Name); err == nil {
+					copied("[forestgreen]Copied " + tview.Escape(shown[i].Name) + "[-]")
+				} else {
+					copied("[tomato]Failed to copy the branch name[-]")
+				}
+			}
+			return nil
 		case event.Key() == tcell.KeyEsc && filter.GetText() != "":
 			filter.SetText("")
 			fill()
@@ -261,8 +274,9 @@ func showBranchPicker(app *tview.Application, mainView, focusBack tview.Primitiv
 		if loading {
 			title += "  [gray]updating PRs...[-]"
 		}
-		box.SetTitle(" " + title + "  (Enter:switch  /:filter  Esc:cancel) ")
+		box.SetTitle(" " + title + "  (Enter:switch  y:copy name  /:filter  Esc:cancel) ")
 	}
+	copied = func(text string) { box.SetTitle(" " + text + " ") }
 	setTitle(loading)
 	update = func(fresh []git.Branch, loading bool) {
 		if closed {

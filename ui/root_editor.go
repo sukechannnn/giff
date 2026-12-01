@@ -1562,7 +1562,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 			failLoading, doneLoading, _ = progress("Loading the branches...")
 		}
 		go func() {
-			prs := git.PullRequests(repoRoot)
+			prs := local.PullRequests(repoRoot)
 			app.QueueUpdateDraw(func() {
 				pullRequestsSeen, pullRequestsAsked = prs, true
 				branches := local.With(prs)

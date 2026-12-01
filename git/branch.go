@@ -78,7 +78,7 @@ func Branches(repoRoot string) (branches []Branch, current string, err error) {
 	if err != nil {
 		return nil, "", err
 	}
-	return local.With(PullRequests(repoRoot)), local.Current, nil
+	return local.With(local.PullRequests(repoRoot)), local.Current, nil
 }
 
 // LocalBranches is what Git alone tells of the branches, at once: the
@@ -98,6 +98,24 @@ func ReadLocalBranches(repoRoot string) (LocalBranches, error) {
 	return LocalBranches{Names: names, Current: current, Default: defaultBranch(repoRoot)}, nil
 }
 
+// withoutDefault returns the local branches but the default one, which is
+// the head of no pull request
+func (l LocalBranches) withoutDefault() []string {
+	var names []string
+	for _, name := range l.Names {
+		if name != l.Default {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// PullRequests returns the pull requests to list the branches with: the
+// latest of the repository, and those of the local branches
+func (l LocalBranches) PullRequests(repoRoot string) []PullRequest {
+	return PullRequests(repoRoot, l.withoutDefault()...)
+}
+
 // With lists the branches to switch to with what the pull requests prs
 // tell of them, in the order Branches describes
 func (l LocalBranches) With(prs []PullRequest) []Branch {
@@ -105,9 +123,81 @@ func (l LocalBranches) With(prs []PullRequest) []Branch {
 }
 
 // PullRequests returns the latest pull requests of the repository, as
-// Branches lists them
-func PullRequests(repoRoot string) []PullRequest {
-	return openPullRequests(repoRoot)
+// Branches lists them, and those of the branches named: the pull request of
+// an old branch is not among the latest of a busy repository
+func PullRequests(repoRoot string, branches ...string) []PullRequest {
+	const perQuery = 50
+	var asked []chan []PullRequest
+	for start := 0; start < len(branches); start += perQuery {
+		end := min(start+perQuery, len(branches))
+		found := make(chan []PullRequest, 1)
+		asked = append(asked, found)
+		go func(names []string) { found <- pullRequestsOf(repoRoot, names) }(branches[start:end])
+	}
+	prs := openPullRequests(repoRoot)
+	listed := map[int]bool{}
+	for _, pr := range prs {
+		listed[pr.Number] = true
+	}
+	for _, found := range asked {
+		for _, pr := range <-found {
+			if !listed[pr.Number] {
+				listed[pr.Number] = true
+				prs = append(prs, pr)
+			}
+		}
+	}
+	return prs
+}
+
+// pullRequestsQuery is the GraphQL query for the latest pull requests of
+// each of the branches named, the newest first
+func pullRequestsQuery(branches []string) string {
+	var query strings.Builder
+	query.WriteString("query($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) {")
+	for i, name := range branches {
+		quoted, _ := json.Marshal(name)
+		fmt.Fprintf(&query, " b%d: pullRequests(headRefName: %s, first: 5, orderBy: {field: CREATED_AT, direction: DESC})"+
+			" { nodes { number title headRefName baseRefName isDraft state } }", i, quoted)
+	}
+	query.WriteString(" } }")
+	return query.String()
+}
+
+// parsePullRequestsOf reads the answer to pullRequestsQuery for count
+// branches, in the order they were named
+func parsePullRequestsOf(output []byte, count int) []PullRequest {
+	var answer struct {
+		Data struct {
+			Repository map[string]struct {
+				Nodes []PullRequest `json:"nodes"`
+			} `json:"repository"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(output, &answer) != nil {
+		return nil
+	}
+	var prs []PullRequest
+	for i := 0; i < count; i++ {
+		prs = append(prs, answer.Data.Repository[fmt.Sprintf("b%d", i)].Nodes...)
+	}
+	return prs
+}
+
+// pullRequestsOf asks GitHub for the pull requests of the branches named,
+// merged and closed included, in one query. It returns nothing when the
+// GitHub CLI is missing or fails.
+func pullRequestsOf(repoRoot string, branches []string) []PullRequest {
+	if len(branches) == 0 {
+		return nil
+	}
+	cmd := exec.Command("gh", "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-f", "query="+pullRequestsQuery(branches))
+	cmd.Dir = repoRoot
+	output, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	return parsePullRequestsOf(output, len(branches))
 }
 
 // orderBranches merges the local branches, newest first, with the head
@@ -346,7 +436,7 @@ func SwitchBranch(repoRoot string, b Branch) error {
 		if m := usedByWorktree.FindStringSubmatch(string(output)); m != nil {
 			return &WorktreeInUseError{Branch: b.Name, Path: m[1], Short: shortWorktreePath(repoRoot, m[1])}
 		}
-		if msg := failureReason(string(output)); msg != "" {
+		if msg := failureDetail(string(output)); msg != "" {
 			return fmt.Errorf("%s", msg)
 		}
 		return err
@@ -392,6 +482,32 @@ func shortWorktreePath(repoRoot, path string) string {
 		}
 	}
 	return filepath.Join(filepath.Base(filepath.Dir(path)), filepath.Base(path))
+}
+
+// failureDetail is failureReason with what the line announces, when it ends
+// with a colon: the files a checkout would overwrite, and what to do about
+// them. It has several lines then.
+func failureDetail(output string) string {
+	lines := strings.Split(strings.ReplaceAll(output, "\t", "    "), "\n")
+	for i, line := range lines {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "error:") && !strings.HasPrefix(line, "fatal:") {
+			continue
+		}
+		if !strings.HasSuffix(line, ":") {
+			return line
+		}
+		detail := []string{line}
+		for _, next := range lines[i+1:] {
+			next = strings.TrimRight(next, " \r")
+			if strings.TrimSpace(next) == "" || strings.TrimSpace(next) == "Aborting" {
+				continue
+			}
+			detail = append(detail, next)
+		}
+		return strings.Join(detail, "\n")
+	}
+	return failureReason(output)
 }
 
 // failureReason picks the line saying why git or gh failed: the first

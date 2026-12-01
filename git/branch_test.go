@@ -1,8 +1,10 @@
 package git
 
 import (
+	"fmt"
 	"os/exec"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -132,6 +134,12 @@ func TestOrderBranches(t *testing.T) {
 
 func TestFailureReason(t *testing.T) {
 	output := "error: Your local changes to the following files would be overwritten by checkout:\n\ta.txt\nPlease commit your changes or stash them before you switch branches.\nAborting\n"
+	if got, want := failureDetail(output), "error: Your local changes to the following files would be overwritten by checkout:\n    a.txt\nPlease commit your changes or stash them before you switch branches."; got != want {
+		t.Errorf("failureDetail() = %q, want %q", got, want)
+	}
+	if got, want := failureDetail("fatal: invalid reference: x\n"), "fatal: invalid reference: x"; got != want {
+		t.Errorf("failureDetail() = %q, want %q", got, want)
+	}
 	if got, want := failureReason(output), "error: Your local changes to the following files would be overwritten by checkout:"; got != want {
 		t.Errorf("failureReason() = %q, want %q", got, want)
 	}
@@ -190,5 +198,32 @@ func TestBranchIssue(t *testing.T) {
 		if got := BranchIssue(name); got != want {
 			t.Errorf("BranchIssue(%q) = %d, want %d", name, got, want)
 		}
+	}
+}
+
+func TestPullRequestsOfBranches(t *testing.T) {
+	query := pullRequestsQuery([]string{"fix/1", `odd"name`})
+	for _, want := range []string{`b0: pullRequests(headRefName: "fix/1",`, `b1: pullRequests(headRefName: "odd\"name",`} {
+		if !strings.Contains(query, want) {
+			t.Errorf("query lacks %s:\n%s", want, query)
+		}
+	}
+
+	answer := `{"data":{"repository":{
+		"b1":{"nodes":[{"number":7,"title":"Seven","headRefName":"b","baseRefName":"main","isDraft":false,"state":"MERGED"}]},
+		"b0":{"nodes":[]},
+		"b2":{"nodes":[{"number":9,"title":"Nine","headRefName":"c","baseRefName":"main","isDraft":true,"state":"OPEN"},
+			{"number":3,"title":"Three","headRefName":"c","baseRefName":"main","isDraft":false,"state":"CLOSED"}]}}}}`
+	prs := parsePullRequestsOf([]byte(answer), 3)
+	var got []string
+	for _, pr := range prs {
+		got = append(got, fmt.Sprintf("%d %s %s", pr.Number, pr.Head, pr.State))
+	}
+	want := []string{"7 b MERGED", "9 c OPEN", "3 c CLOSED"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if prs := parsePullRequestsOf([]byte("not json"), 1); prs != nil {
+		t.Errorf("got %v from a broken answer", prs)
 	}
 }
