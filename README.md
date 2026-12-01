@@ -108,7 +108,7 @@ $ giff -v         # show version
 | `y` | Yank lines, without the indentation they share (the word while `]` / `[` is on one) |
 | `Y` | Copy file path |
 | `f` | Show the whole file at the cursor (`f` again returns to the diff) |
-| `Ctrl+L` | Copy `path:line` |
+| `L` | Copy `path:line` of the line under the cursor (`path:start-end` of the lines selected with `V`) |
 | `pr` | PR diff |
 | `b` | Switch branches |
 | `o` | Open the branch's pull request in the browser (the branch on GitHub when it has none) |

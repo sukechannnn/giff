@@ -787,50 +787,49 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 				}
 				return nil
 			case 'L':
-				// Shift+L: copy file/path:XX-YY if selecting, or file path if not selecting
-				if *ctx.isSelecting && *ctx.currentFile != "" {
-					start := *ctx.selectStart
-					end := *ctx.selectEnd
-					if start > end {
-						start, end = end, start
-					}
+				// Shift+L: copy file/path:XX of the cursor's line, or
+				// file/path:XX-YY of the lines selected
+				if *ctx.currentFile == "" {
+					return nil
+				}
+				start, end := *ctx.cursorY, *ctx.cursorY
+				if *ctx.isSelecting {
+					start, end = *ctx.selectStart, *ctx.selectEnd
+				}
+				if start > end {
+					start, end = end, start
+				}
 
-					var startLine, endLine int
-					if inFileView(ctx) {
-						// File viewer mode: line number = index + 1
-						startLine = start + 1
-						endLine = end + 1
-					} else {
-						startLine, endLine = diffRowsFileLineRange(ctx, start, end)
-					}
+				var startLine, endLine int
+				if inFileView(ctx) {
+					// File viewer mode: line number = index + 1
+					startLine = start + 1
+					endLine = end + 1
+				} else {
+					startLine, endLine = diffRowsFileLineRange(ctx, start, end)
+				}
 
-					if startLine >= 0 {
-						var ref string
-						if startLine == endLine {
-							ref = fmt.Sprintf("%s:%d", *ctx.currentFile, startLine)
-						} else {
-							ref = fmt.Sprintf("%s:%d-%d", *ctx.currentFile, startLine, endLine)
-						}
-						if err := commands.CopyToClipboard(ref); err == nil {
-							ctx.updateGlobalStatus("Copied reference to clipboard", "forestgreen")
-						} else {
-							ctx.updateGlobalStatus("Failed to copy reference", "tomato")
-						}
-					}
+				// A row with no line of the file, such as a fold, gives the
+				// path alone
+				ref := *ctx.currentFile
+				if startLine > 0 && startLine == endLine {
+					ref = fmt.Sprintf("%s:%d", *ctx.currentFile, startLine)
+				} else if startLine > 0 {
+					ref = fmt.Sprintf("%s:%d-%d", *ctx.currentFile, startLine, endLine)
+				}
+				if err := commands.CopyToClipboard(ref); err == nil {
+					ctx.updateGlobalStatus("Copied "+tview.Escape(ref), "forestgreen")
+				} else {
+					ctx.updateGlobalStatus("Failed to copy reference", "tomato")
+				}
 
+				if *ctx.isSelecting {
 					// Deselect
 					*ctx.isSelecting = false
 					*ctx.selectStart = -1
 					*ctx.selectEnd = -1
 					if ctx.viewUpdater != nil {
 						ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
-					}
-				} else if *ctx.currentFile != "" {
-					err := commands.CopyFilePath(*ctx.currentFile)
-					if err == nil {
-						ctx.updateGlobalStatus("Copied path to clipboard", "forestgreen")
-					} else {
-						ctx.updateGlobalStatus("Failed to copy path to clipboard", "tomato")
 					}
 				}
 				return nil
