@@ -62,9 +62,10 @@ func GetChangedFiles(repoPath string) ([]FileInfo, []FileInfo, []FileInfo, error
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	// Run git status --porcelain to get both staged and unstaged files
-	// -c core.quotepath=false prevents escaping of multibyte filenames
-	cmd := exec.Command("git", "-c", "core.quotepath=false", "status", "--porcelain")
+	// Run git status --porcelain to get both staged and unstaged files. With
+	// -z the filenames come as they are: without it, one with a space in it is
+	// put in quotes.
+	cmd := exec.Command("git", "status", "--porcelain", "-z")
 	cmd.Dir = gitRoot
 	output, err := cmd.Output()
 	if err != nil {
@@ -75,18 +76,10 @@ func GetChangedFiles(repoPath string) ([]FileInfo, []FileInfo, []FileInfo, error
 	var modifiedFiles []FileInfo
 	var untrackedFiles []FileInfo
 
-	// Parse output (remove only empty lines, without using TrimSpace)
-	lines := strings.Split(string(output), "\n")
-	// Remove empty lines
-	var filteredLines []string
-	for _, line := range lines {
-		if len(line) > 0 {
-			filteredLines = append(filteredLines, line)
-		}
-	}
-	lines = filteredLines
-	for _, line := range lines {
-		if len(line) < 3 {
+	entries := strings.Split(string(output), "\x00")
+	for i := 0; i < len(entries); i++ {
+		line := entries[i]
+		if len(line) < 4 {
 			continue
 		}
 
@@ -94,14 +87,19 @@ func GetChangedFiles(repoPath string) ([]FileInfo, []FileInfo, []FileInfo, error
 		// X = index status, Y = worktree status
 		indexStatus := line[0]
 		worktreeStatus := line[1]
-		filename := strings.TrimSpace(line[2:]) // Filename starts after the 2nd character
+		filename := line[3:]
 
-		// Handle rename and copy cases (R  old -> new)
-		if (indexStatus == 'R' || indexStatus == 'C') && strings.Contains(filename, " -> ") {
-			// Split by " -> " to get old and new filenames
-			parts := strings.SplitN(filename, " -> ", 2)
-			oldFile := parts[0]
-			newFile := parts[1]
+		// The old name of a renamed or copied file is an entry of its own,
+		// after that of the new one
+		oldFile := ""
+		if strings.ContainsAny(line[:2], "RC") && i+1 < len(entries) {
+			i++
+			oldFile = entries[i]
+		}
+
+		// Handle rename and copy cases
+		if indexStatus == 'R' || indexStatus == 'C' {
+			newFile := filename
 			// Treat old file as deleted, new file as added
 			if indexStatus == 'R' {
 				stagedFiles = append(stagedFiles, FileInfo{Path: oldFile, ChangeStatus: "deleted"})
@@ -115,11 +113,8 @@ func GetChangedFiles(repoPath string) ([]FileInfo, []FileInfo, []FileInfo, error
 			}
 		} else if worktreeStatus == 'R' {
 			// Unstaged rename
-			parts := strings.Split(filename, " -> ")
-			oldFile := parts[0]
-			newFile := parts[1]
 			modifiedFiles = append(modifiedFiles, FileInfo{Path: oldFile, ChangeStatus: "deleted"})
-			modifiedFiles = append(modifiedFiles, FileInfo{Path: newFile, ChangeStatus: "added"})
+			modifiedFiles = append(modifiedFiles, FileInfo{Path: filename, ChangeStatus: "added"})
 		} else if indexStatus == '?' && worktreeStatus == '?' {
 			// Untracked file
 			// Check if it is a directory
@@ -127,11 +122,11 @@ func GetChangedFiles(repoPath string) ([]FileInfo, []FileInfo, []FileInfo, error
 			fileInfo, statErr := os.Stat(fullPath)
 			if statErr == nil && fileInfo.IsDir() {
 				// For directories, use git ls-files to quickly list untracked files
-				lsCmd := exec.Command("git", "-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard", filename+"/")
+				lsCmd := exec.Command("git", "ls-files", "--others", "--exclude-standard", "-z", "--", filename)
 				lsCmd.Dir = gitRoot
 				lsOutput, lsErr := lsCmd.Output()
 				if lsErr == nil {
-					for _, f := range strings.Split(strings.TrimSpace(string(lsOutput)), "\n") {
+					for _, f := range strings.Split(string(lsOutput), "\x00") {
 						if f != "" {
 							untrackedFiles = append(untrackedFiles, FileInfo{Path: f, ChangeStatus: "untracked"})
 						}
