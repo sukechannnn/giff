@@ -97,6 +97,7 @@ type DiffViewContext struct {
 	toggleFileView         func()          // if non-nil, 'f' switches between the diff and the whole file
 	switchBranch           func()          // if non-nil, 'b' lists the branches to switch to
 	toggleBlame            func()          // if non-nil, Ctrl+B shows or hides the blame of the file browser
+	leaveFileView          func() bool     // if non-nil, Esc leaves the whole file shown with 'f' for the diff, false when the diff is shown
 	filterFiles            func()          // if non-nil, Ctrl+F filters the file list by name from the diff pane
 	grepDiffs              func(string)    // if non-nil, Ctrl+G greps every diff as '/' in the file list does: for the word of the word cursor, or "" for one to type
 	restoreStatus          func()          // if non-nil, restores this view's status instead of the main view's
@@ -463,6 +464,10 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 				if ctx.viewUpdater != nil {
 					ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
 				}
+				return nil
+			}
+			// The whole file of a read-only diff gives way to the diff
+			if ctx.leaveFileView != nil && ctx.leaveFileView() {
 				return nil
 			}
 			// Return to left pane

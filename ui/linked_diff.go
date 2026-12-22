@@ -18,6 +18,12 @@ type linkedDiff struct {
 	// localChange tells what of the diff of the file at path is not
 	// pushed yet
 	localChange func(path string) git.LocalChange
+	// stale reports whether the diff is no longer that of the branch checked
+	// out: another one was switched to outside giff
+	stale func() bool
+	// reopen opens the linked diff anew in place of this one, which leave
+	// closes
+	reopen func(leave func())
 }
 
 // linkedReloadInterval is how often the linked diff looks for changes
@@ -104,7 +110,7 @@ func localRows(ctx *DiffViewContext) (after, before map[int]bool) {
 // view is open, until stop is closed, and shows what changed: the files, the
 // diff of the one shown, and what of it is not pushed. hasKeys reports
 // whether the view has the keys: behind another view or a dialog, it waits.
-func startLinkedReload(app *tview.Application, s readOnlyReloadState, linked *linkedDiff, stop <-chan struct{}, hasKeys func() bool, readDiff func(path string) string, local func() (git.LocalChange, string), setLocal func(git.LocalChange, string)) {
+func startLinkedReload(app *tview.Application, s readOnlyReloadState, linked *linkedDiff, stop <-chan struct{}, leave func(), hasKeys func() bool, readDiff func(path string) string, local func() (git.LocalChange, string), setLocal func(git.LocalChange, string)) {
 	go func() {
 		ticker := time.NewTicker(linkedReloadInterval)
 		defer ticker.Stop()
@@ -122,6 +128,29 @@ func startLinkedReload(app *tview.Application, s readOnlyReloadState, linked *li
 			case shown = <-path:
 			case <-stop:
 				return
+			}
+			// On another branch, the diff is another one altogether
+			if linked.stale != nil && linked.reopen != nil && linked.stale() {
+				reopened := make(chan bool, 1)
+				app.QueueUpdateDraw(func() {
+					select {
+					case <-stop:
+						reopened <- true
+						return
+					default:
+					}
+					// Behind another view or a dialog, it waits
+					if !hasKeys() {
+						reopened <- false
+						return
+					}
+					linked.reopen(leave)
+					reopened <- true
+				})
+				if <-reopened {
+					return
+				}
+				continue
 			}
 			newFiles, err := s.reload()
 			if err != nil {

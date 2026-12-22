@@ -71,3 +71,19 @@ func GetPRChangedFiles(base string, repoRoot string) (string, error) {
 	}
 	return string(output), nil
 }
+
+// PRLogRange returns the range of the commits of the pull request, those of
+// HEAD that base does not have (as GitHub lists them), for git log. It is ""
+// when there are none, as on the base branch itself.
+func PRLogRange(base string, repoRoot string) string {
+	cmd := exec.Command("git", "rev-list", "--count", base+"..HEAD")
+	cmd.Dir = repoRoot
+	output, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	if count := strings.TrimSpace(string(output)); count == "" || count == "0" {
+		return ""
+	}
+	return base + "..HEAD"
+}

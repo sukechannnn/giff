@@ -129,7 +129,7 @@ func setupReadOnlyFileView(s readOnlyFileViewState) func() {
 		*ctx.selectStart = -1
 		*ctx.selectEnd = -1
 		*ctx.cursorY = max(min(line-1, len(fileViewLines(content))-1), 0)
-		s.diffView.SetTitle(util.ColoredTitle(util.PaneTitleColor, path+" (f: back to diff)"))
+		s.diffView.SetTitle(util.ColoredTitle(util.PaneTitleColor, path+" (f/Esc: back to diff)"))
 
 		// The list points at the file when it is one of the diff's
 		for i, entry := range *s.fileList {
@@ -150,6 +150,19 @@ func setupReadOnlyFileView(s readOnlyFileViewState) func() {
 		} else if *ctx.currentFile != "" {
 			show(*ctx.currentFile, getCursorFileLineNumber(ctx))
 		}
+	}
+
+	ctx.leaveFileView = func() bool {
+		if !on {
+			return false
+		}
+		backToDiff()
+		return true
+	}
+
+	// From the file list too, where the main view opens its file browser
+	if s.fileListContext != nil {
+		s.fileListContext.toggleFileBrowser = ctx.toggleFileView
 	}
 
 	// selectDiffEntry shows the diff of the file at path in the diff pane,

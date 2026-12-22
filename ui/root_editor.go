@@ -905,6 +905,34 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 			app.SetFocus(fileListView)
 		}
 	}
+	// browserOrigin is the read-only diff the file browser was opened from
+	// with 'f', which waits behind the main view to be shown again when the
+	// browser is left
+	type originView struct {
+		view  tview.Primitive
+		focus tview.Primitive
+		leave func()
+	}
+	var browserOrigin *originView
+	// dropBrowserOrigin closes the view the file browser was opened from,
+	// when the browser is left for something else than that view
+	dropBrowserOrigin := func() {
+		if browserOrigin == nil {
+			return
+		}
+		origin := browserOrigin
+		browserOrigin = nil
+		// Its way out shows the main view, which is shown already
+		was := reopening
+		reopening = true
+		origin.leave()
+		reopening = was
+	}
+	// browseFiles returns what opens the file browser from the read-only
+	// diff shown in view: at line (1-based) of the file at path, in the
+	// diff pane with pane or in the file list. leave closes the view.
+	var browseFiles func(view tview.Primitive) func(path string, line int, pane bool, leave func())
+
 	var openPRDiffFunc func()
 	openPRDiffFunc = func() {
 		quiet := reopening
@@ -951,7 +979,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 						leave()
 						openPRDiffFunc()
 					})
-				}, nil, func() {
+				}, nil, browseFiles(prView), func() {
 					if reopening {
 						return
 					}
@@ -975,6 +1003,9 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		reopening = false
 		globalStatusView.SetText("[dimgray]Loading the pull request diff and the local changes...[-]")
 		go func() {
+			// The branch the diff is of, to open it anew when another one
+			// is switched to outside giff
+			openedOn := git.CurrentBranch(repoRoot)
 			base, err := git.PRBaseRef(repoRoot)
 			mergeBase := ""
 			if err == nil {
@@ -1015,11 +1046,6 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 					updateGlobalStatus(err.Error(), "tomato")
 					return
 				}
-				if len(files) == 0 {
-					backToMain(quiet)
-					updateGlobalStatus("No changes against "+base+", committed or not", "tomato")
-					return
-				}
 				restoreStatusFunc()
 
 				focusBefore := app.GetFocus()
@@ -1038,11 +1064,17 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 						openLinkedPRFunc()
 					})
 				}, &linkedDiff{
+					stale: func() bool { return git.CurrentBranch(repoRoot) != openedOn },
+					reopen: func(leave func()) {
+						reopening = true
+						leave()
+						openLinkedPRFunc()
+					},
 					untracked: isUntracked,
 					localChange: func(path string) git.LocalChange {
 						return git.LocalChanges(repoRoot, mergeBase, git.PushedCommit(repoRoot), path, isUntracked(path))
 					},
-				}, func() {
+				}, browseFiles(linkedView), func() {
 					if reopening {
 						return
 					}
@@ -1283,6 +1315,8 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	var jumps jumpList
 
 	exitFileBrowser := func() {
+		// Left for the view it was opened from, that one is taken first
+		dropBrowserOrigin()
 		isFileBrowserMode = false
 		browserRoot = repoRoot
 		// The browser's grep hit whole files, which mean nothing to the diffs.
@@ -1420,7 +1454,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		fileListKeyContext.dirCollapseState = browserCollapseState
 		fileListKeyContext.filterQuery = &browserFilterQuery
 		fileListKeyContext.isFilterMode = &browserFilterMode
-		fileListView.SetTitle(util.ColoredTitle(util.FileListTitleColor, "File Browser (f: back to diff)"))
+		fileListView.SetTitle(util.ColoredTitle(util.FileListTitleColor, "File Browser (f/Esc: back to diff)"))
 		// Switch diff view to file viewer updater
 		diffViewContext.viewUpdater = newFileViewUpdater()
 		updateFileListView()
@@ -1438,9 +1472,48 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	}
 
 	// Set toggleFileBrowser after fileListKeyContext is created (needs reference)
+	// leaveFileBrowser leaves the file browser for the diffs, or for the
+	// read-only diff it was opened from
+	leaveFileBrowser := func() {
+		origin := browserOrigin
+		browserOrigin = nil
+		exitFileBrowser()
+		if origin != nil {
+			app.SetRoot(origin.view, true)
+			app.SetFocus(origin.focus)
+		}
+	}
+	browseFiles = func(view tview.Primitive) func(path string, line int, pane bool, leave func()) {
+		return func(path string, line int, pane bool, leave func()) {
+			focus := app.GetFocus()
+			if isFileBrowserMode {
+				exitFileBrowser()
+			}
+			if path != "" {
+				if _, err := os.Stat(filepath.Join(repoRoot, path)); err != nil {
+					// Gone from the working tree
+					path = ""
+				}
+			}
+			app.SetRoot(mainFlex, true)
+			leftPaneFocused = !pane || path == ""
+			enterFileBrowser(path, line)
+			if !isFileBrowserMode {
+				// The files could not be listed, and the status says why
+				app.SetRoot(view, true)
+				app.SetFocus(focus)
+				return
+			}
+			if leftPaneFocused {
+				app.SetFocus(fileListView)
+			}
+			browserOrigin = &originView{view: view, focus: focus, leave: leave}
+		}
+	}
+
 	fileListKeyContext.toggleFileBrowser = func() {
 		if isFileBrowserMode {
-			exitFileBrowser()
+			leaveFileBrowser()
 			return
 		}
 		// The file under the cursor opens in the browser, unless it is gone
@@ -1597,7 +1670,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	// 'f' in the diff pane shows the whole file under the cursor, and back.
 	diffViewContext.toggleFileView = func() {
 		if isFileBrowserMode {
-			exitFileBrowser()
+			leaveFileBrowser()
 		} else if currentFile != "" {
 			enterFileBrowser(currentFile, getCursorFileLineNumber(diffViewContext))
 		}
@@ -1755,7 +1828,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		fileListKeyContext.dirCollapseState = browserCollapseState
 		fileListKeyContext.filterQuery = &browserFilterQuery
 		fileListKeyContext.isFilterMode = &browserFilterMode
-		fileListView.SetTitle(util.ColoredTitle(util.FileListTitleColor, "File Browser (f: back to diff)"))
+		fileListView.SetTitle(util.ColoredTitle(util.FileListTitleColor, "File Browser (f/Esc: back to diff)"))
 		diffViewContext.viewUpdater = newFileViewUpdater()
 		updateFileListView()
 		updateSelectedFileDiff()
@@ -1899,6 +1972,14 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 			for {
 				select {
 				case <-ticker.C:
+					// The branch may have been switched outside giff, with
+					// nothing else to refresh: the title follows by itself
+					if branch := git.CurrentBranch(repoRoot); branch != currentBranch {
+						app.QueueUpdateDraw(func() {
+							currentBranch = branch
+							updateStatusTitle()
+						})
+					}
 					// The file browser shows plain files: re-read the one shown
 					if isFileBrowserMode {
 						path, root, shown := currentFile, browserRoot, currentDiffText

@@ -696,6 +696,9 @@ type FileListKeyContext struct {
 
 	// Mode
 	readOnly bool // if true, disable staging/discard operations
+	// showGitLog opens the Git log from a read-only view that has it, the
+	// pull request diff
+	showGitLog func()
 
 	// File filter state
 	isFilterMode *bool
@@ -1174,6 +1177,11 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 				showNarrowingStatus(ctx)
 				return nil
 			}
+			// The file browser gives way to the diffs
+			if ctx.isFileBrowserMode != nil && *ctx.isFileBrowserMode && ctx.toggleFileBrowser != nil {
+				ctx.toggleFileBrowser()
+				return nil
+			}
 			if ctx.onEsc != nil {
 				ctx.onEsc()
 				return nil
@@ -1317,6 +1325,10 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 			startFilterInput(ctx, filterInputFileName)
 			return nil
 		case tcell.KeyCtrlL:
+			if ctx.showGitLog != nil {
+				ctx.showGitLog()
+				return nil
+			}
 			if ctx.readOnly {
 				return nil
 			}

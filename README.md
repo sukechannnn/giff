@@ -72,13 +72,13 @@ $ giff -v         # show version
 | `v` | Open in $EDITOR (at the current hit while a `/` grep is active) |
 | `c` | Open in VS Code (at the current hit while a `/` grep is active) |
 | `n` / `N` | Next / prev grep hit (while a `/` grep is active) |
-| `Ctrl+L` | Git log |
+| `Ctrl+L` | Git log: the commits of the pull request of the branch (those its base branch does not have), or the whole log when there are none |
 | `pr` | PR diff — the branch's changes as GitHub shows them, even after they are committed and pushed |
 | `ppr` | PR + local diff — the pull request diff and the local changes as one, from where the branch forked off its base up to the working tree; the lines not pushed yet are marked `┃`, and it follows the files as they change |
 | `b` | Switch branches — the local branches and those of the open pull requests, with their titles and what became of them: draft, approved, merged... (first the other branches of the issue the current one works on, by the number in their names as in `fix/1234-short-name`, marked `●`; then the bases of the current branch's pull request and the default branch; the others follow in four groups — the branches of your own pull requests, your branches without one, the branches of others' pull requests, and others' branches without one — those with a pull request in the order the pull requests were opened, those without the newest branch first; an open pull request's branch is checked out up to date with `gh pr checkout`; `y` copies the name of the branch under the cursor, and `o` opens its pull request in the browser). It works in the file browser (`f`) and the PR diff (`pr`) too, which then shows the pull request diff of the branch switched to |
 | `o` | Open the pull request of the branch checked out in the browser, or the branch on GitHub when it has none yet (with the GitHub CLI; works in every view) |
 | `Ctrl+B` | In the file browser (`f`), show or hide the blame: the commit that last changed each line on its left, and the one of the cursor's line in the status bar |
-| `f` | File browser — the files tracked in the repository, opened at the file under the cursor (`f` again returns to the diffs) |
+| `f` | File browser — the files tracked in the repository, opened at the file under the cursor (`f` again or `Esc` returns to the diffs) |
 | `I` | The comments left with `i` in the diff view and their answers |
 | `t` | Open a terminal pane — run a command, `Tab` scrolls its output |
 | `Enter` | Switch to diff view |
@@ -109,7 +109,7 @@ $ giff -v         # show version
 | `w` | Hide whitespace |
 | `y` | Yank lines, without the indentation they share (the word while `]` / `[` is on one) |
 | `Y` | Copy file path |
-| `f` | Show the whole file at the cursor (`f` again returns to the diff) |
+| `f` | Show the whole file at the cursor (`f` again or `Esc` returns to the diff) |
 | `L` / `Ctrl+L` | Copy `path:line` of the line under the cursor (`path:start-end` of the lines selected with `V`) |
 | `pr` | PR diff |
 | `ppr` | PR + local diff — the pull request diff and the local changes as one, from where the branch forked off its base up to the working tree; the lines not pushed yet are marked `┃`, and it follows the files as they change |
@@ -121,7 +121,7 @@ $ giff -v         # show version
 | `Esc` | Back to file list |
 | `q` | Quit |
 
-The PR diff (`pr`) and the commits of the Git log (`Ctrl+L`) are read-only: the keys above work there too, except staging, discarding, undo, opening the Git log or the PR diff, and, in the Git log, switching branches (`b`). Showing the whole file (`f`) and jumping to a definition (`go`) work in the PR diff, whose files are those of the branch checked out, but not in the Git log. The PR + local diff (`ppr`) is the PR diff with the local changes on top, committed or not, untracked files included: its lines are those of the files as they are now, so a comment left for Claude Code stays on its lines, and what Claude Code changes shows there within a couple of seconds, marked `┃` until it is pushed. In the PR diff, `r` reloads it after new commits, and `b` switches branches and shows the PR diff of the one switched to.
+The PR diff (`pr`) and the commits of the Git log (`Ctrl+L`) are read-only: the keys above work there too, except staging, discarding, undo, opening the PR diff, and, in the Git log, opening the Git log and switching branches (`b`). The file browser (`f`, from where `f` or `Esc` comes back) and jumping to a definition (`go`) work in the PR diff, whose files are those of the branch checked out, but not in the Git log. The PR + local diff (`ppr`) is the PR diff with the local changes on top, committed or not, untracked files included: its lines are those of the files as they are now, so a comment left for Claude Code stays on its lines, and what Claude Code changes shows there within a couple of seconds, marked `┃` until it is pushed. In the PR diff, `r` reloads it after new commits, and `b` switches branches and shows the PR diff of the one switched to.
 
 ## Asking Claude Code
 

@@ -123,18 +123,39 @@ func convertANSIToTviewColors(text string) string {
 	return result
 }
 
-// loadGitLog executes git log and parses the output
+// loadGitLog shows the commits of the pull request of the branch, those the
+// base branch does not have, or the whole log when there are none. It reads
+// them off the UI goroutine, as asking GitHub for the base takes its time.
 func (glv *GitLogView) loadGitLog() {
-	cmd := exec.Command("git", "log", "--graph", "--pretty=format:%C(yellow)%h%Creset - %s %Cgreen(%cr) %C(bold blue)<%an>%Creset", "--color=always", "-n", "200")
-	cmd.Dir = glv.repoRoot
+	glv.logView.SetText("[dimgray]Loading the git log...[-]")
+	go func() {
+		commits := ""
+		if base, err := git.PRBaseRef(glv.repoRoot); err == nil {
+			commits = git.PRLogRange(base, glv.repoRoot)
+		}
+		args := []string{"log", "--graph", "--pretty=format:%C(yellow)%h%Creset - %s %Cgreen(%cr) %C(bold blue)<%an>%Creset", "--color=always", "-n", "200"}
+		if commits != "" {
+			args = append(args, commits)
+		}
+		cmd := exec.Command("git", args...)
+		cmd.Dir = glv.repoRoot
+		output, err := cmd.Output()
+		glv.app.QueueUpdateDraw(func() {
+			if err != nil {
+				glv.logView.SetText("[red]Failed to load git log: " + err.Error())
+				return
+			}
+			if commits != "" {
+				glv.logView.SetTitle("Git Log: " + commits + " (j/k: navigate, Enter: show commit, Esc: exit)")
+			}
+			glv.showGitLog(string(output))
+		})
+	}()
+}
 
-	output, err := cmd.Output()
-	if err != nil {
-		glv.logView.SetText("[red]Failed to load git log: " + err.Error())
-		return
-	}
-
-	lines := strings.Split(string(output), "\n")
+// showGitLog parses the output of git log and shows its commits
+func (glv *GitLogView) showGitLog(output string) {
+	lines := strings.Split(output, "\n")
 	glv.logEntries = []GitLogEntry{}
 
 	hashRegex := regexp.MustCompile(`([a-f0-9]{7,})`)
@@ -312,7 +333,7 @@ func (glv *GitLogView) showCommitDetails() {
 		args := append([]string{"show", "--format="}, opts...)
 		args = append(args, commitHash, "--")
 		return append(args, paths...)
-	}, nil, nil, nil, glv.backToLog)
+	}, nil, nil, nil, nil, glv.backToLog)
 	glv.showingCommit = true
 }
 
@@ -328,7 +349,7 @@ func (glv *GitLogView) showCommitDetails() {
 // With workTree, the after side of the diff is the working tree, as in the
 // pull request diff of the branch checked out, so 'f' shows the whole file
 // there and 'go' jumps to a definition.
-func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string, title string, mode string, commentView string, workTree bool, files []FileEntry, diffArgs func(opts []string, paths ...string) []string, reload func() ([]FileEntry, error), switchBranch func(leave func()), linked *linkedDiff, onEsc func()) {
+func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string, title string, mode string, commentView string, workTree bool, files []FileEntry, diffArgs func(opts []string, paths ...string) []string, reload func() ([]FileEntry, error), switchBranch func(leave func()), linked *linkedDiff, browseFiles func(path string, line int, pane bool, leave func()), onEsc func()) {
 	// Leaving the view, its diff pane no longer shows the comments, and the
 	// linked diff is no longer read again
 	var commentPane *DiffViewContext
@@ -406,6 +427,9 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 	}
 	if workTree {
 		commitStatusMessage = strings.Replace(commitStatusMessage, "  t:terminal", "  f:file  go:definition  t:terminal", 1)
+	}
+	if browseFiles != nil {
+		commitStatusMessage = strings.Replace(commitStatusMessage, "  t:terminal", "  C-l:log  t:terminal", 1)
 	}
 	if switchBranch != nil {
 		commitStatusMessage = strings.Replace(commitStatusMessage, "  t:terminal", "  b:branch  t:terminal", 1)
@@ -998,6 +1022,37 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 			updateGlobalStatus:     updateGlobalStatus,
 			leaveFileView:          &leaveFileView,
 		})
+		// 'f' opens the file browser of the main view, which comes back
+		// here; on a whole file 'go' showed, it goes back to the diff
+		if browseFiles != nil {
+			backFromFile := diffViewContext.toggleFileView
+			diffViewContext.toggleFileView = func() {
+				if inFileView(diffViewContext) {
+					backFromFile()
+					return
+				}
+				browseFiles(currentFile, getCursorFileLineNumber(diffViewContext), true, onEsc)
+			}
+			fileListKeyContext.toggleFileBrowser = func() {
+				if inFileView(diffViewContext) {
+					backFromFile()
+					return
+				}
+				path := ""
+				if currentSelection >= 0 && currentSelection < len(fileList) && !fileList[currentSelection].IsDirectory {
+					path = fileList[currentSelection].Path
+				}
+				browseFiles(path, 0, false, onEsc)
+			}
+			// Ctrl+L: the Git log, which comes back here
+			fileListKeyContext.showGitLog = func() {
+				gitLogView := NewGitLogView(app, repoRoot, func() {
+					app.SetRoot(host, true)
+					app.SetFocus(fileListView)
+				})
+				app.SetRoot(gitLogView.GetView(), true)
+			}
+		}
 	}
 
 	if reload != nil {
@@ -1045,7 +1100,7 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 				}
 				return false
 			}
-			startLinkedReload(app, reloadState, linked, stopReload, hasKeys,
+			startLinkedReload(app, reloadState, linked, stopReload, onEsc, hasKeys,
 				func(path string) string { return readDiff(path, ignoreWhitespace) },
 				func() (git.LocalChange, string) { return localChange, localChangeFile },
 				func(c git.LocalChange, path string) { localChange, localChangeFile = c, path })

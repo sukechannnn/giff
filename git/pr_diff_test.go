@@ -70,3 +70,19 @@ func TestGetPRChangedFilesOnlyHasTheBranchChanges(t *testing.T) {
 		t.Errorf("GetPRChangedFiles() = %q, want %q", got, "A\tfeature.txt")
 	}
 }
+
+func TestPRLogRangeIsOfTheBranchCommits(t *testing.T) {
+	repo := setupPRRepo(t)
+	if got := PRLogRange("origin/main", repo); got != "origin/main..HEAD" {
+		t.Errorf("PRLogRange() = %q, want origin/main..HEAD", got)
+	}
+	// On the base itself there is no commit of a pull request
+	cmd := exec.Command("git", "checkout", "main")
+	cmd.Dir = repo
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git checkout failed: %v\n%s", err, out)
+	}
+	if got := PRLogRange("origin/main", repo); got != "" {
+		t.Errorf("PRLogRange() on the base = %q, want none", got)
+	}
+}
