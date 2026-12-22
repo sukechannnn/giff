@@ -8,7 +8,7 @@
 
 `giff` はターミナルで動く Git diff ビューアです。ワーキングツリーを監視して、差分をリアルタイムに表示します。
 
-![giff screenshot](./docs/images/preview_1.png)
+![giff demo](./docs/images/demo.gif)
 
 ## インストール
 

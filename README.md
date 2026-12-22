@@ -10,7 +10,7 @@ English | [日本語](./README.ja.md)
 
 `giff` is a terminal-based Git diff viewer. It watches your working tree and shows diffs in real-time.
 
-![giff screenshot](./docs/images/preview_1.png)
+![giff demo](./docs/images/demo.gif)
 
 ## Install
 
