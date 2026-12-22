@@ -421,7 +421,7 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 	statusView.SetBorderColor(borderColor)
 	statusView.SetBackgroundColor(util.BackgroundColor.ToTcellColor())
 
-	commitStatusMessage := "j/k:move  /,C-g:grep  !:exclude  e:fold  s:split  w:ws  W:wrap  V:select  c/v:editor  C-y:copy  t:terminal  Esc:back  q:quit"
+	commitStatusMessage := "j/k:move  /,C-g:grep  !:exclude  e:fold  s:split  w:ws  W:wrap  V:select  v:editor  C-y:copy  t:terminal  Esc:back  q:quit"
 	if reload != nil {
 		commitStatusMessage = strings.Replace(commitStatusMessage, "  Esc:back", "  r:reload  Esc:back", 1)
 	}
@@ -857,15 +857,12 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 		currentDiffText:       &currentDiffText,
 		currentFile:           &currentFile,
 		currentStatus:         &currentStatus,
-		savedTargetFile:       new(string),
-		preferUnstagedSection: new(bool),
 		currentSelection:      &currentSelection,
 		fileList:              &fileList,
 		preserveScrollRow:     &preserveScrollRow,
 		ignoreWhitespace:      &ignoreWhitespace,
 
-		repoRoot:  repoRoot,
-		patchPath: "",
+		repoRoot: repoRoot,
 
 		gPressed:  &gPressed,
 		lastGTime: &lastGTime,
@@ -897,7 +894,6 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 			statusView.SetText(text)
 		},
 		refreshFileList:       func() {},
-		onUpdate:              nil,
 		updateCurrentDiffText: updateDiffText,
 		updateStatusTitle:     updateStatusTitle,
 		onEsc:                 onEsc,

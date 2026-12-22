@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -291,59 +290,6 @@ func filterInputStatusText(prompt, input string, cursor int) string {
 	return fmt.Sprintf("[white]%s%s[::r]%s[::-]%s", prompt, before, onCursor, after)
 }
 
-// applyUndoRedoInFileList applies the given undo/redo action and refreshes the
-// file list and selected diff to reflect the restored index state.
-func applyUndoRedoInFileList(ctx *FileListKeyContext, action func() (string, error), verb string) {
-	if ctx.undoStack == nil {
-		return
-	}
-	desc, err := action()
-	if err != nil {
-		if ctx.updateGlobalStatus != nil {
-			ctx.updateGlobalStatus(fmt.Sprintf("Nothing to %s", verb), "yellow")
-		}
-		return
-	}
-
-	// Remember current selection by path so we can restore it after refresh
-	var selectedPath, selectedStatus string
-	selectedIsDir := false
-	if *ctx.currentSelection >= 0 && *ctx.currentSelection < len(*ctx.fileList) {
-		entry := (*ctx.fileList)[*ctx.currentSelection]
-		selectedPath = entry.Path
-		selectedStatus = entry.StageStatus
-		selectedIsDir = entry.IsDirectory
-	}
-
-	ctx.refreshFileList()
-	ctx.updateFileListView()
-
-	if selectedPath != "" {
-		for i, fe := range *ctx.fileList {
-			if fe.Path == selectedPath && fe.IsDirectory == selectedIsDir && fe.StageStatus == selectedStatus {
-				*ctx.currentSelection = i
-				break
-			}
-		}
-		if *ctx.currentSelection >= len(*ctx.fileList) {
-			*ctx.currentSelection = len(*ctx.fileList) - 1
-		}
-		if *ctx.currentSelection < 0 {
-			*ctx.currentSelection = 0
-		}
-		ctx.updateFileListView()
-	}
-	ctx.updateSelectedFileDiff()
-
-	if ctx.updateGlobalStatus != nil {
-		label := "Undone"
-		if verb == "redo" {
-			label = "Redone"
-		}
-		ctx.updateGlobalStatus(fmt.Sprintf("%s: %s", label, desc), "forestgreen")
-	}
-}
-
 // stageStatusGroup maps a StageStatus to its display section group so that
 // untracked entries (which now share a section with unstaged entries) match
 // against unstaged directory entries for parent/collapse lookups.
@@ -572,7 +518,7 @@ func BuildFileListContent(
 		}
 
 		// Override per-file StageStatus so untracked files keep "untracked"
-		// semantics for behavior (diff rendering, discard action) while sharing
+		// semantics for behavior (diff rendering) while sharing
 		// the same section/tree as unstaged files.
 		stageOverride := make(map[string]string, len(filteredUntracked))
 		for _, fi := range filteredUntracked {
@@ -729,14 +675,11 @@ type FileListKeyContext struct {
 	// Diff view context
 	diffViewContext *DiffViewContext
 
-	// Undo stack for staging operations (nil in read-only mode)
-	undoStack *UndoStack
-
 	// Debounce timer for diff updates
 	diffDebounceTimer *time.Timer
 
 	// Mode
-	readOnly bool // if true, disable staging/discard operations
+	readOnly bool // the files are those of a commit or a pull request, not the local changes
 	// showGitLog opens the Git log from a read-only view that has it, the
 	// pull request diff
 	showGitLog func()
@@ -1392,40 +1335,6 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 			})
 			ctx.app.SetRoot(gitLogView.GetView(), true)
 			return nil
-		case tcell.KeyCtrlR:
-			if ctx.readOnly {
-				return nil
-			}
-			applyUndoRedoInFileList(ctx, ctx.undoStack.Redo, "redo")
-			return nil
-		case tcell.KeyCtrlA:
-			if ctx.readOnly {
-				return nil
-			}
-			snapshot, _ := ctx.undoStack.CaptureSnapshot()
-			cmd := exec.Command("git", "-c", "core.quotepath=false", "add", "--all")
-			cmd.Dir = ctx.repoRoot
-			if err := cmd.Run(); err != nil {
-				if ctx.updateGlobalStatus != nil {
-					ctx.updateGlobalStatus("Failed to stage all files", "tomato")
-				}
-				return nil
-			}
-			ctx.undoStack.Push(snapshot, "stage all")
-
-			ctx.refreshFileList()
-			ctx.updateFileListView()
-			if len(*ctx.fileList) == 0 {
-				*ctx.currentSelection = 0
-			} else if *ctx.currentSelection >= len(*ctx.fileList) {
-				*ctx.currentSelection = len(*ctx.fileList) - 1
-				ctx.updateFileListView()
-			}
-			ctx.updateSelectedFileDiff()
-			if ctx.updateGlobalStatus != nil {
-				ctx.updateGlobalStatus("Staged all files", "forestgreen")
-			}
-			return nil
 		case tcell.KeyRune:
 			switch keyRune(event) {
 			case 'k':
@@ -1433,12 +1342,6 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 				return nil
 			case 'j':
 				moveFileListSelection(ctx, 1)
-				return nil
-			case 'u':
-				if ctx.readOnly {
-					return nil
-				}
-				applyUndoRedoInFileList(ctx, ctx.undoStack.Undo, "undo")
 				return nil
 			case 'p':
 				// p starts 'pr', pp starts 'ppr'
@@ -1628,215 +1531,14 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 					ctx.updateGlobalStatus("Whitespace changes shown", "forestgreen")
 				}
 				return nil
-			case 'a': // 'a' to git add/reset the current file/directory
-				if ctx.readOnly {
-					return nil
-				}
-				if *ctx.currentSelection >= 0 && *ctx.currentSelection < len(*ctx.fileList) {
-					fileEntry := (*ctx.fileList)[*ctx.currentSelection]
-					file := fileEntry.Path
-					status := fileEntry.StageStatus
-
-					// For directories, stage/unstage the entire directory
-					if fileEntry.IsDirectory {
-						file = fileEntry.Path + "/"
-					}
-
-					snapshot, _ := ctx.undoStack.CaptureSnapshot()
-
-					var cmd *exec.Cmd
-					if status == "staged" {
-						// Unstage the staged file
-						cmd = exec.Command("git", "-c", "core.quotepath=false", "reset", "HEAD", "--", file)
-						cmd.Dir = ctx.repoRoot
-					} else {
-						// Stage the unstaged/untracked file
-						cmd = exec.Command("git", "-c", "core.quotepath=false", "add", file)
-						cmd.Dir = ctx.repoRoot
-					}
-
-					// Retry to handle git index lock conflicts
-					var err error
-					for retry := 0; retry < 3; retry++ {
-						err = cmd.Run()
-						if err == nil {
-							break
-						}
-						// Wait briefly before retrying
-						time.Sleep(50 * time.Millisecond)
-						// Re-create command (Cmd cannot be reused after execution)
-						if status == "staged" {
-							cmd = exec.Command("git", "-c", "core.quotepath=false", "reset", "HEAD", "--", file)
-						} else {
-							cmd = exec.Command("git", "-c", "core.quotepath=false", "add", file)
-						}
-						cmd.Dir = ctx.repoRoot
-					}
-					if err != nil {
-						if ctx.updateGlobalStatus != nil {
-							if status == "staged" {
-								ctx.updateGlobalStatus("Failed to unstage file. Please retry.", "tomato")
-							} else {
-								ctx.updateGlobalStatus("Failed to stage file. Please retry.", "tomato")
-							}
-						}
-						return nil
-					}
-
-					desc := "stage " + file
-					if status == "staged" {
-						desc = "unstage " + file
-					}
-					ctx.undoStack.Push(snapshot, desc)
-
-					// Save current scroll position
-					currentRow, _ := ctx.fileListView.GetScrollOffset()
-					if ctx.preserveScrollRow != nil {
-						*ctx.preserveScrollRow = currentRow
-					}
-
-					// Determine the next target after the current cursor position
-					// File -> next file, Directory -> same directory
-					var nextTarget string
-					nextIsDir := fileEntry.IsDirectory
-					if fileEntry.IsDirectory {
-						// For directories, find the same directory
-						nextTarget = fileEntry.Path
-					} else {
-						// For files, find the next file
-						for ni := *ctx.currentSelection + 1; ni < len(*ctx.fileList); ni++ {
-							if !(*ctx.fileList)[ni].IsDirectory {
-								nextTarget = (*ctx.fileList)[ni].Path
-								break
-							}
-						}
-					}
-
-					// Update file list
-					ctx.refreshFileList()
-					ctx.updateFileListView()
-
-					// Find target by path (ignore status as it may change)
-					foundNext := false
-					if nextTarget != "" {
-						for i, fe := range *ctx.fileList {
-							if fe.Path == nextTarget && fe.IsDirectory == nextIsDir {
-								*ctx.currentSelection = i
-								foundNext = true
-								break
-							}
-						}
-					}
-
-					if !foundNext {
-						if *ctx.currentSelection >= len(*ctx.fileList) {
-							*ctx.currentSelection = len(*ctx.fileList) - 1
-						}
-					}
-
-					// Update display while preserving scroll position
-					if ctx.preserveScrollRow != nil {
-						*ctx.preserveScrollRow = currentRow
-					}
-					ctx.updateFileListView()
-					ctx.updateSelectedFileDiff()
-				}
-				return nil
-			case 'd': // 'd' to discard changes
-				// The file browser, the PR diff and the Git log have none
-				if ctx.isFileBrowserMode != nil && *ctx.isFileBrowserMode {
-					if ctx.updateGlobalStatus != nil {
-						ctx.updateGlobalStatus("Nothing to discard in the file browser (f: back to diff)", "tomato")
-					}
-					return nil
-				}
-				if ctx.readOnly {
-					if ctx.updateGlobalStatus != nil {
-						ctx.updateGlobalStatus("Nothing to discard here (Esc: back)", "tomato")
-					}
-					return nil
-				}
+			case 'v': // 'v' to open file in $EDITOR
 				if *ctx.currentSelection >= 0 && *ctx.currentSelection < len(*ctx.fileList) {
 					fileEntry := (*ctx.fileList)[*ctx.currentSelection]
 
 					// Skip directories
 					if fileEntry.IsDirectory {
 						if ctx.updateGlobalStatus != nil {
-							ctx.updateGlobalStatus("Cannot discard directory. Select individual files.", "tomato")
-						}
-						return nil
-					}
-
-					// Show error message for staged files
-					if fileEntry.StageStatus == "staged" {
-						if ctx.updateGlobalStatus != nil {
-							ctx.updateGlobalStatus("Cannot discard staged changes. Use 'a' to unstage first.", "tomato")
-						}
-						return nil
-					}
-
-					// Set confirmation message
-					var confirmMsg string
-					var buttonLabel string
-					if fileEntry.StageStatus == "untracked" {
-						confirmMsg = "Delete " + fileEntry.Path + "?"
-						buttonLabel = "Delete"
-					} else {
-						confirmMsg = "Discard changes in " + fileEntry.Path + "?"
-						buttonLabel = "Discard"
-					}
-
-					// Create a small confirmation modal
-					modal := tview.NewModal().
-						SetText(confirmMsg).
-						AddButtons([]string{buttonLabel, "Cancel"}).
-						SetDoneFunc(func(buttonIndex int, buttonLabel string) {
-							if buttonLabel == "Discard" || buttonLabel == "Delete" {
-								params := commands.CommandDParams{
-									CurrentFile:   fileEntry.Path,
-									CurrentStatus: fileEntry.StageStatus,
-									RepoRoot:      ctx.repoRoot,
-								}
-
-								err := commands.CommandD(params)
-								if err != nil {
-									if ctx.updateGlobalStatus != nil {
-										ctx.updateGlobalStatus(err.Error(), "tomato")
-									}
-								} else {
-									ctx.refreshFileList()
-									ctx.updateFileListView()
-									ctx.updateSelectedFileDiff()
-									if ctx.updateGlobalStatus != nil {
-										if fileEntry.StageStatus == "untracked" {
-											ctx.updateGlobalStatus("File deleted successfully!", "forestgreen")
-										} else {
-											ctx.updateGlobalStatus("Changes discarded successfully!", "forestgreen")
-										}
-									}
-								}
-							}
-							// Return to the original view
-							ctx.app.SetRoot(ctx.mainView, true)
-							ctx.app.SetFocus(ctx.fileListView)
-						})
-
-					// Display mainView fullscreen with modal overlay
-					pages := tview.NewPages().
-						AddPage("main", ctx.mainView, true, true).
-						AddPage("modal", modal, true, true)
-
-					ctx.app.SetRoot(pages, true)
-				}
-				return nil
-			case 'v': // 'v' to open file in vim
-				if *ctx.currentSelection >= 0 && *ctx.currentSelection < len(*ctx.fileList) {
-					fileEntry := (*ctx.fileList)[*ctx.currentSelection]
-
-					// Skip directories
-					if fileEntry.IsDirectory {
-						if ctx.updateGlobalStatus != nil {
-							ctx.updateGlobalStatus("Cannot open directory in vim. Select a file.", "tomato")
+							ctx.updateGlobalStatus("Cannot open a directory in the editor. Select a file.", "tomato")
 						}
 						return nil
 					}
@@ -1845,28 +1547,10 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 						return nil
 					}
 
-					filePath := fileEntry.Path
-					lineNum := grepCursorLineNumber(ctx)
-
-					// Suspend application and launch $EDITOR
-					editor := os.Getenv("EDITOR")
-					if editor == "" {
-						editor = "vim"
+					if err := openInEditor(ctx.app, ctx.repoRoot, fileEntry.Path, grepCursorLineNumber(ctx)); err != nil {
+						ctx.updateGlobalStatus(tview.Escape(err.Error()), "tomato")
+						return nil
 					}
-					editorBase := filepath.Base(editor)
-					ctx.app.Suspend(func() {
-						var cmd *exec.Cmd
-						if lineNum > 0 && (editorBase == "vim" || editorBase == "nvim") {
-							cmd = exec.Command(editor, fmt.Sprintf("+%d", lineNum), filePath)
-						} else {
-							cmd = exec.Command(editor, filePath)
-						}
-						cmd.Dir = ctx.repoRoot
-						cmd.Stdin = os.Stdin
-						cmd.Stdout = os.Stdout
-						cmd.Stderr = os.Stderr
-						cmd.Run()
-					})
 
 					// Update file list after returning from editor
 					ctx.refreshFileList()
@@ -1885,32 +1569,6 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 			case 'N':
 				if ctx.diffViewContext != nil && diffGrepActive(ctx) {
 					moveToPrevMatch(ctx.diffViewContext)
-				}
-				return nil
-			case 'c': // 'c' to open file in VSCode
-				if *ctx.currentSelection >= 0 && *ctx.currentSelection < len(*ctx.fileList) {
-					fileEntry := (*ctx.fileList)[*ctx.currentSelection]
-					if fileEntry.IsDirectory {
-						if ctx.updateGlobalStatus != nil {
-							ctx.updateGlobalStatus("Cannot open directory in VSCode. Select a file.", "tomato")
-						}
-						return nil
-					}
-					if ctx.readOnly && missingFromWorkTree(ctx.repoRoot, fileEntry.Path) {
-						ctx.updateGlobalStatus("Not in the working tree: "+fileEntry.Path, "tomato")
-						return nil
-					}
-					arg := fileEntry.Path
-					if lineNum := grepCursorLineNumber(ctx); lineNum > 0 {
-						arg = fmt.Sprintf("%s:%d", fileEntry.Path, lineNum)
-					}
-					cmd := exec.Command("code", "-g", arg)
-					cmd.Dir = ctx.repoRoot
-					if err := cmd.Start(); err != nil {
-						if ctx.updateGlobalStatus != nil {
-							ctx.updateGlobalStatus("Failed to open VSCode", "tomato")
-						}
-					}
 				}
 				return nil
 			case 'I': // 'I' to list the comments left with 'i'

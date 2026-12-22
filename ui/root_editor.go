@@ -4,26 +4,21 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 	"github.com/sukechannnn/giff/git"
 	"github.com/sukechannnn/giff/util"
 )
 
 // Saved cursor information
-var savedTargetFile string = ""
-var preferUnstagedSection bool = false
-
 // globalStatusView defined globally
 var globalStatusView *tview.TextView
-var fileListKeyMessage = "a:stage  A:stage file  d:discard  C-a:stage all  u:undo  C-r:redo  C-k:commit  C-j:amend  Tab:file  gg/G:top/end  H/L:dir  s:split  w:ws  W:wrap  /,C-g:grep  !:hide  C-f:filter  v:editor  c:code  C-l:log  pr:PR diff  ppr:PR + local  b:branch  o:open PR  I:comments  t:terminal  Y:copy  C-e/C-y:scroll  Enter:switch  q:quit"
-var diffViewKeyMessage = "a:stage lines  d:discard lines  A:stage file  u:undo  C-r:redo  V:select  g/G:top/end  /:search  C-g:grep all  ]/[:word  go:definition  C-o/C-i:back/forward  i:ask Claude/reply  I:chat/comments  e:fold  s:split  w:ws  W:wrap  y:yank  Y:copy path  L,C-l:copy path:line  f:whole file  pr:PR diff  ppr:PR + local  b:branch  o:open PR  C-f:filter  C-e/C-y:scroll  Esc:back  q:quit"
+var fileListKeyMessage = "Tab:file  gg/G:top/end  H/L:dir  s:split  w:ws  W:wrap  /,C-g:grep  !:hide  C-f:filter  v:editor  C-l:log  pr:PR diff  ppr:PR + local  b:branch  o:open PR  I:comments  t:terminal  Y:copy  C-e/C-y:scroll  Enter:switch  q:quit"
+var diffViewKeyMessage = "V:select  g/G:top/end  /:search  C-g:grep all  ]/[:word  go:definition  C-o/C-i:back/forward  i:ask Claude/reply  I:chat/comments  e:fold  s:split  w:ws  W:wrap  v:editor  y:yank  Y:copy path  L,C-l:copy path:line  f:whole file  pr:PR diff  ppr:PR + local  b:branch  o:open PR  C-f:filter  C-e/C-y:scroll  Esc:back  q:quit"
 
 // restoreStatusFunc is called to restore the default status message (set by SetupRootEditor)
 var restoreStatusFunc func()
@@ -97,17 +92,11 @@ func updateCurrentDiffText(filePath string, status string, repoRoot string, curr
 	}
 }
 
-func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFiles []git.FileInfo, repoRoot string, patchFilePath string, onUpdate func(), enableAutoRefresh bool, initialFile string, externalFile string) tview.Primitive {
+func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFiles []git.FileInfo, repoRoot string, enableAutoRefresh bool, initialFile string, externalFile string) tview.Primitive {
 	// Keep references for updating file lists
 	stagedFilesPtr := &stagedFiles
 	modifiedFilesPtr := &modifiedFiles
 	untrackedFilesPtr := &untrackedFiles
-
-	// Commit-related state
-	var isCommitMode bool = false
-	var isAmendMode bool = false
-	var commitMessage string = ""
-	var focusBeforeCommit tview.Primitive = nil // focus position before commit mode
 
 	// File browser mode state
 	var isFileBrowserMode bool = false
@@ -260,18 +249,6 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		AddItem(withFitTitle(afterView, afterView.Box), 0, 1, false)
 	splitViewFlex.SetBackgroundColor(util.BackgroundColor.ToTcellColor())
 
-	// Save cursor restore flags (will be restored after fileList is built)
-	// An explicit initialFile argument overrides any carried-over state.
-	if initialFile != "" {
-		savedTargetFile = initialFile
-		preferUnstagedSection = false
-	}
-	needsCursorRestore := preferUnstagedSection || savedTargetFile != ""
-	savedPreferUnstaged := preferUnstagedSection
-	savedTarget := savedTargetFile
-	preferUnstagedSection = false
-	savedTargetFile = ""
-
 	// Variables for building the file list
 	var fileList []FileEntry
 	var lineNumberMap = make(map[int]int)
@@ -328,30 +305,6 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		}
 		return findFirstFileIndex(0)
 	}
-
-	// Commit message input area
-	commitTextArea := tview.NewTextArea().
-		SetPlaceholder("Enter commit message (Option+Enter to commit, Ctrl+O to return, Ctrl+L to file list, Esc to cancel)")
-	pasteAtOnce(app, commitTextArea)
-
-	// TextArea style settings
-	// Text style (for input characters)
-	commitTextArea.SetTextStyle(tcell.StyleDefault.
-		Foreground(util.MainTextColor.ToTcellColor()).
-		Background(util.BackgroundColor.ToTcellColor()))
-
-	// Placeholder style
-	commitTextArea.SetPlaceholderStyle(tcell.StyleDefault.
-		Foreground(util.PlaceholderColor.ToTcellColor()).
-		Background(util.BackgroundColor.ToTcellColor()))
-
-	// Background color and border settings
-	commitTextArea.SetBackgroundColor(util.BackgroundColor.ToTcellColor())
-	commitTextArea.SetBorder(true)
-	commitTextArea.SetBorderColor(util.CommitAreaBorderColor.ToTcellColor())
-	commitTextArea.SetTitle("Commit Message")
-	commitTextArea.SetTitleAlign(tview.AlignLeft)
-	commitTextArea.SetTitleColor(tcell.ColorWhite)
 
 	terminal := newTerminalPane(app, repoRoot)
 
@@ -617,7 +570,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 
 	// refreshDiffGrep re-runs the active grep against the current working tree
 	// so files that started or stopped matching enter or leave the narrowed
-	// list, for instance after staging or discarding a change.
+	// list, for instance after a file is edited or staged.
 	refreshDiffGrep := func() {
 		if diffGrepQuery == "" {
 			return
@@ -866,17 +819,10 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 
 	updateFileListView()
 
-	// Restore cursor position (executed after fileList is built)
-	if needsCursorRestore {
+	// Start on the file named on the command line (executed after fileList is built)
+	if initialFile != "" {
 		for i, entry := range fileList {
-			if entry.IsDirectory {
-				continue
-			}
-			if !savedPreferUnstaged && entry.Path == savedTarget {
-				currentSelection = i
-				break
-			}
-			if savedPreferUnstaged && entry.StageStatus == "unstaged" {
+			if !entry.IsDirectory && entry.Path == initialFile {
 				currentSelection = i
 				break
 			}
@@ -1128,8 +1074,6 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		}()
 	}
 
-	undoStack := NewUndoStack(repoRoot)
-
 	// Set up key input handling for right pane (same behavior as file_view.go)
 	// Set up diff view key bindings
 	diffViewContext = &DiffViewContext{
@@ -1145,25 +1089,22 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		mainView:        mainFlex,
 
 		// State
-		cursorY:               &cursorY,
-		selectStart:           &selectStart,
-		selectEnd:             &selectEnd,
-		isSelecting:           &isSelecting,
-		isSplitView:           &isSplitView,
-		leftPaneFocused:       &leftPaneFocused,
-		currentDiffText:       &currentDiffText,
-		currentFile:           &currentFile,
-		currentStatus:         &currentStatus,
-		savedTargetFile:       &savedTargetFile,
-		preferUnstagedSection: &preferUnstagedSection,
-		currentSelection:      &currentSelection,
-		fileList:              &fileList,
-		preserveScrollRow:     &preserveScrollRow,
-		ignoreWhitespace:      &ignoreWhitespace,
+		cursorY:           &cursorY,
+		selectStart:       &selectStart,
+		selectEnd:         &selectEnd,
+		isSelecting:       &isSelecting,
+		isSplitView:       &isSplitView,
+		leftPaneFocused:   &leftPaneFocused,
+		currentDiffText:   &currentDiffText,
+		currentFile:       &currentFile,
+		currentStatus:     &currentStatus,
+		currentSelection:  &currentSelection,
+		fileList:          &fileList,
+		preserveScrollRow: &preserveScrollRow,
+		ignoreWhitespace:  &ignoreWhitespace,
 
 		// Paths
-		repoRoot:  repoRoot,
-		patchPath: patchFilePath,
+		repoRoot: repoRoot,
 
 		// Key handling state
 		gPressed:  &gPressed,
@@ -1192,9 +1133,6 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		searchInput:               &searchInput,
 		searchCursorYBeforeSearch: &searchCursorYBeforeSearch,
 
-		// Undo
-		undoStack: undoStack,
-
 		// Callbacks
 		updateFileListView: updateFileListView,
 		updateGlobalStatus: updateGlobalStatus,
@@ -1205,7 +1143,6 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		},
 		refreshFileList:        refreshFileList,
 		updateSelectedFileDiff: updateSelectedFileDiff,
-		onUpdate:               onUpdate,
 		updateCurrentDiffText:  updateCurrentDiffText,
 		updateStatusTitle:      updateStatusTitle,
 		openTerminal:           openTerminalFunc,
@@ -1272,9 +1209,6 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 
 		// Diff view context
 		diffViewContext: diffViewContext,
-
-		// Undo
-		undoStack: undoStack,
 
 		// Callbacks
 		updateFileListView:     updateFileListView,
@@ -2129,7 +2063,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 							return
 						}
 						// While another view or a dialog has the keys (the PR
-						// diff, the Git log, a picker, the commit message),
+						// diff, the Git log, a picker),
 						// the main view waits: refreshing it can move the
 						// focus to its file list, which is then out of sight,
 						// and the view in front stops answering. The caches
@@ -2290,151 +2224,9 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		}()
 	}
 
-	exitCommitMode := func() {
-		isCommitMode = false
-		isAmendMode = false
-		leftPaneFocused = true
-		restoreStatusFunc()
-		commitTextArea.SetText("", false)
-		commitTextArea.SetTitle("Commit Message")
-		mainFlex.RemoveItem(commitTextArea)
-		app.SetFocus(fileListView)
-	}
-
-	commitTextArea.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
-		if isAltEnter(event) {
-			// However the terminal sends Option+Enter
-			event = tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModAlt)
-		}
-		switch event.Key() {
-		case tcell.KeyEnter:
-			// Option+Enter (Alt+Enter) to execute commit
-			if event.Modifiers()&tcell.ModAlt != 0 {
-				commitMessage = commitTextArea.GetText()
-				if commitMessage == "" {
-					updateGlobalStatus("Commit message cannot be empty", "tomato")
-					return nil
-				}
-
-				var err error
-				if isAmendMode {
-					err = git.CommitAmend(commitMessage, repoRoot)
-				} else {
-					err = git.Commit(commitMessage, repoRoot)
-				}
-				if err != nil {
-					if isAmendMode {
-						updateGlobalStatus("Failed to amend commit: "+err.Error(), "tomato")
-					} else {
-						updateGlobalStatus("Failed to commit: "+err.Error(), "tomato")
-					}
-					// On error, don't exit commit mode so user can retry with message preserved
-					return nil
-				}
-
-				// Update file list after commit
-				refreshFileList()
-
-				// Move cursor to the first file after commit
-				currentSelection = findFirstFileIndex(0)
-
-				// Update view again to reflect correct selection position
-				updateFileListView()
-				updateSelectedFileDiff()
-
-				exitCommitMode()
-
-				if isAmendMode {
-					updateGlobalStatus("Successfully amended commit", "forestgreen")
-				} else {
-					updateGlobalStatus("Successfully committed", "forestgreen")
-				}
-				return nil
-			}
-			// Normal Enter is handled as newline
-			return event
-		case tcell.KeyCtrlL:
-			app.SetFocus(fileListView)
-			return nil
-		case tcell.KeyCtrlO:
-			// Return to previous focus position before commit mode
-			if focusBeforeCommit != nil {
-				app.SetFocus(focusBeforeCommit)
-			}
-			return nil
-		case tcell.KeyEsc:
-			exitCommitMode()
-			return nil
-		}
-		return event
-	})
-
 	// Add status view and content to mainFlex
 	mainFlex.AddItem(globalStatusView, 3, 0, false).
 		AddItem(contentFlex, 0, 1, true)
-
-	mainFlex.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
-		// Once the commit text area is open, let it handle Ctrl+K (kill to
-		// end of line) and Ctrl+J itself instead of swallowing them here.
-		if isCommitMode {
-			// Ctrl+O temporarily moves focus out of the commit area while
-			// keeping it visible; let Ctrl+K bring focus back to it.
-			if event.Key() == tcell.KeyCtrlK && app.GetFocus() != commitTextArea {
-				app.SetFocus(commitTextArea)
-				return nil
-			}
-			return event
-		}
-		if event.Key() == tcell.KeyCtrlK {
-			if len(*stagedFilesPtr) == 0 {
-				updateGlobalStatus("No changes are staged for commit", "tomato")
-				return nil
-			}
-
-			if leftPaneFocused {
-				focusBeforeCommit = fileListView
-			} else if isSplitView {
-				focusBeforeCommit = splitViewFlex
-			} else {
-				focusBeforeCommit = diffView
-			}
-			isCommitMode = true
-			isAmendMode = false
-			mainFlex.AddItem(commitTextArea, 7, 0, true) // Height set to 7 to support multi-line input
-			app.SetFocus(commitTextArea)
-			return nil
-		}
-		if event.Key() == tcell.KeyCtrlJ {
-			if len(*stagedFilesPtr) == 0 {
-				updateGlobalStatus("No changes are staged for commit", "tomato")
-				return nil
-			}
-
-			cmd := exec.Command("git", "log", "-1", "--pretty=%B")
-			cmd.Dir = repoRoot
-			output, err := cmd.Output()
-			var lastCommitMsg string
-			if err == nil {
-				lastCommitMsg = strings.TrimSpace(string(output))
-			}
-
-			if leftPaneFocused {
-				focusBeforeCommit = fileListView
-			} else if isSplitView {
-				focusBeforeCommit = splitViewFlex
-			} else {
-				focusBeforeCommit = diffView
-			}
-			isCommitMode = true
-			isAmendMode = true
-			commitTextArea.SetTitle("Commit Message (Amend)")
-			commitTextArea.SetText(lastCommitMsg, false)
-			mainFlex.AddItem(commitTextArea, 7, 0, true)
-			app.SetFocus(commitTextArea)
-			return nil
-		}
-		return event
-	})
 
 	return mainFlex
 }

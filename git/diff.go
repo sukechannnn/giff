@@ -5,10 +5,6 @@ import (
 	"os/exec"
 )
 
-func GetFileDiff(filePath string, repoRoot string) (string, error) {
-	return GetFileDiffWithOptions(filePath, repoRoot, false)
-}
-
 func GetFileDiffWithOptions(filePath string, repoRoot string, ignoreWhitespace bool) (string, error) {
 	// Run `git diff` (add -- so it works even for deleted files)
 	// -c core.quotepath=false prevents escaping of multibyte filenames

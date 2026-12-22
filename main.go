@@ -14,19 +14,12 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 	"github.com/sukechannnn/giff/comments"
-	"github.com/sukechannnn/giff/config"
 	"github.com/sukechannnn/giff/git"
 	"github.com/sukechannnn/giff/ui"
 	"github.com/sukechannnn/giff/util"
 )
 
 var version = "dev"
-
-// Application holds the overall application state and configuration
-type Application struct {
-	App    *tview.Application
-	Config *config.AppConfig
-}
 
 func main() {
 	// `giff comment ...` is the command line of the comments left with 'i', for
@@ -55,7 +48,7 @@ func main() {
 	// Read-only git commands (status, diff) opportunistically take index.lock
 	// to refresh the index. In watch mode they run every few seconds and make
 	// the user's own git commands fail with "index.lock: File exists".
-	// Operations that really write the index (add, commit, read-tree) still lock it.
+	// Operations that really write the index still lock it.
 	os.Setenv("GIT_OPTIONAL_LOCKS", "0")
 
 	// Create shell snapshot for terminal command aliases
@@ -70,19 +63,7 @@ func main() {
 		log.Fatalf("Git repository not found: %v", repoErr)
 	}
 
-	// Load configuration
-	cfg, err := config.LoadConfig()
-	if err != nil {
-		log.Fatalf("Failed to load config: %v", err)
-	}
-
 	app := tview.NewApplication()
-
-	// Create the application struct
-	giffApp := &Application{
-		App:    app,
-		Config: cfg,
-	}
 
 	// SIGINT (Ctrl+c) signal handler
 	sigChan := make(chan os.Signal, 1)
@@ -90,21 +71,13 @@ func main() {
 	go func() {
 		<-sigChan
 		log.Println("SIGINT received, cleaning up and exiting...")
-		// Get PatchFilePath from config and remove it
-		if _, err := os.Stat(giffApp.Config.PatchFilePath); err == nil {
-			if err := os.Remove(giffApp.Config.PatchFilePath); err != nil {
-				log.Printf("Failed to remove %s: %v", giffApp.Config.PatchFilePath, err)
-			} else {
-				log.Printf("Removed %s", giffApp.Config.PatchFilePath)
-			}
-		}
 		util.CleanupShellSnapshot()
-		giffApp.App.Stop()
+		app.Stop()
 		os.Exit(0)
 	}()
 
 	// Application-level key input capture (Ctrl+c workaround)
-	giffApp.App.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+	app.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		if event.Key() == tcell.KeyCtrlC {
 			log.Println("Ctrl+c captured at application level, sending SIGINT...")
 			gid, err := syscall.Getpgid(os.Getpid())
@@ -163,36 +136,11 @@ func main() {
 		repoPath = filepath.Dir(externalFile)
 	}
 
-	// Define file selection handler (defined as a function for recursive use)
-	var updateFileList func()
-
-	updateFileList = func() {
-		updatedStagedFiles, updatedModifiedFiles, updatedUntrackedFiles, err := git.GetChangedFiles(repoPath)
-		if err != nil {
-			log.Fatalf("Failed to get updated files: %v", err)
-		}
-		rootEditor := ui.RootEditor(
-			giffApp.App,
-			updatedStagedFiles,
-			updatedModifiedFiles,
-			updatedUntrackedFiles,
-			repoPath,
-			giffApp.Config.PatchFilePath,
-			updateFileList,
-			autoRefresh,
-			"",
-			"",
-		)
-		giffApp.App.SetRoot(rootEditor, true)
-	}
-
-	// Create the initial view (file list) and set it as root
-	// The onSelect parameter is currently unused, so nil is passed
-	initialView := ui.RootEditor(giffApp.App, stagedFiles, modifiedFiles, untrackedFiles, repoPath, giffApp.Config.PatchFilePath, updateFileList, autoRefresh, initialFile, externalFile)
-	giffApp.App.SetRoot(initialView, true)
+	initialView := ui.RootEditor(app, stagedFiles, modifiedFiles, untrackedFiles, repoPath, autoRefresh, initialFile, externalFile)
+	app.SetRoot(initialView, true)
 
 	// Run the application only once in main
-	if err := giffApp.App.Run(); err != nil {
+	if err := app.Run(); err != nil {
 		log.Fatalf("Error running application: %v", err)
 	}
 }

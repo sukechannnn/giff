@@ -61,7 +61,7 @@ func TestFoldsOfAStagedDiffShowTheStagedFile(t *testing.T) {
 	run("add", ".")
 	write(append(lines, "not staged"))
 
-	staged, err := git.GetStagedDiff("f.txt", repo)
+	staged, err := git.GetStagedDiffWithOptions("f.txt", repo, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestFoldsOfAStagedDiffShowTheStagedFile(t *testing.T) {
 	}
 
 	// The diff of the working tree shows the working tree
-	unstaged, err := git.GetFileDiff("f.txt", repo)
+	unstaged, err := git.GetFileDiffWithOptions("f.txt", repo, false)
 	if err != nil {
 		t.Fatal(err)
 	}

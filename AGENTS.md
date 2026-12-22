@@ -1,16 +1,15 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-- `main.go` bootstraps CLI, wires config/git/ui packages, handles signals.
+- `main.go` bootstraps CLI, wires the git/ui packages, handles signals.
 - `git/` holds git interactions (staged states, diffs). Keep Go packages focused on repository IO.
 - `ui/` contains tview-based widgets, diff views, tests like `split_view_content_test.go`. Use this folder for UI logic only.
-- `config/` resolves runtime paths (e.g., `giff_selected.patch`) and should stay side-effect free.
 - `util/` groups terminal helpers (`color.go`, `file_reader.go`); favor small, stateless helpers.
 - `docs/images/` stores assets such as `giff_demo.gif`; generated binaries go to repo root (`giff`).
 
 ## Build, Test, and Development Commands
 - `go build -o giff ./...` compiles the TUI binary; run from repo root to mirror release builds.
-- `go run . --watch` runs the app with auto-refresh to test staging workflows end-to-end.
+- `go run . --watch` runs the app with auto-refresh to test the UI end-to-end.
 - `go test ./...` runs all package tests, including UI rendering helpers.
 - `go test ./ui -run DiffView` focuses on UI-specific test suites when iterating.
 - `go fmt ./...` and `go vet ./...` keep the codebase idiomatic; run before sending changes.
@@ -19,7 +18,7 @@
 - Follow standard Go style: tabs for indentation, CamelCase for exported types, lowercaseCamel for unexported.
 - Keep packages cohesive; prefer file names aligned with the main type (`diff_view.go` → `DiffView`).
 - Use descriptive command constants and key handlers that match existing `ui/*.go` patterns.
-- Rely on `gofmt`; avoid manual alignment. When introducing config keys, mirror the `LoadConfig` getter style.
+- Rely on `gofmt`; avoid manual alignment.
 
 ## Testing Guidelines
 - Prefer table-driven tests as seen in `ui/utils_test.go`.
@@ -33,5 +32,4 @@
 - Link tracking issues and mention follow-up tasks explicitly; note any manual QA steps performed.
 
 ## Configuration & Debugging Notes
-- Respect `config.AppConfig` and the `giff_selected.patch` temp file; clean up temp artifacts in teardown logic.
 - Use the `--debug` flag to emit logs into `tmp/` when diagnosing selection errors; avoid committing debug output.

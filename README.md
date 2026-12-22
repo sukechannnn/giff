@@ -59,19 +59,13 @@ $ giff -v         # show version
 |-----|--------|
 | `j` / `k` | Move cursor |
 | `H` / `L` | Collapse/expand directory |
-| `a` | Stage/unstage file |
-| `d` | Discard changes |
-| `Ctrl+A` | Stage all |
-| `Ctrl+K` | Commit |
-| `Ctrl+J` | Amend |
 | `s` | Split view |
 | `w` | Hide whitespace |
 | `W` | Wrap the lines that run off the right edge of the diff (again to turn it off) |
 | `/` / `Ctrl+G` | Grep the diffs (narrows the list to files with matching changed lines; in the file browser, files with matching lines). With no match the grep is dropped |
 | `Ctrl+F` | Filter files by name (globs, and comma separated lists) |
 | `!` | Hide files by path — the inverse of `Ctrl+F`, e.g. `generated,node_modules` |
-| `v` | Open in $EDITOR (at the current hit while a `/` grep is active) |
-| `c` | Open in VS Code (at the current hit while a `/` grep is active) |
+| `v` | Open in `$EDITOR`, which may have options, as in `code --wait` (at the current hit while a `/` grep is active) |
 | `n` / `N` | Next / prev grep hit (while a `/` grep is active) |
 | `Ctrl+L` | Git log: the commits of the pull request of the branch (those its base branch does not have), or the whole log when there are none |
 | `pr` | PR diff — the branch's changes as GitHub shows them, even after they are committed and pushed |
@@ -93,9 +87,6 @@ $ giff -v         # show version
 | `j` / `k` | Move cursor |
 | `gg` / `G` | Top / bottom |
 | `V` | Select lines |
-| `a` | Stage selected lines |
-| `d` | Discard selected lines (unstaged changes only, cannot be undone) |
-| `A` | Stage/unstage file |
 | `/` | Search |
 | `Ctrl+G` | Grep every diff, as `/` in the file list does |
 | `n` / `N` | Next / prev match of the search, or of the word under the `]` cursor (steps into the next file while a `/` grep is active) |
@@ -106,6 +97,7 @@ $ giff -v         # show version
 | `i` | Leave a question or a request on the line under the cursor, or the lines selected with `V`, for Claude Code to answer (see [Asking Claude Code](#asking-claude-code)). On a line with a comment, open it with a reply box under it, to go on with Claude Code there |
 | `I` | The chat with Claude Code on the comment of the line under the cursor, or else the list of all the comments |
 | `D` | Delete the comment on the line under the cursor |
+| `v` | Open in `$EDITOR` at the line under the cursor |
 | `e` | Toggle fold |
 | `s` | Split view |
 | `w` | Hide whitespace |
@@ -124,7 +116,7 @@ $ giff -v         # show version
 | `Esc` | Back to file list |
 | `q` | Quit |
 
-The PR diff (`pr`) and the commits of the Git log (`Ctrl+L`) are read-only: the keys above work there too, except staging, discarding, undo, opening the PR diff, and, in the Git log, opening the Git log and switching branches (`b`). The file browser (`f`, from where `f` or `Esc` comes back) and jumping to a definition (`go`) work in the PR diff, whose files are those of the branch checked out, but not in the Git log. The PR + local diff (`ppr`) is the PR diff with the local changes on top, committed or not, untracked files included: its lines are those of the files as they are now, so a comment left for Claude Code stays on its lines, and what Claude Code changes shows there within a couple of seconds, marked `┃` until it is pushed. In the PR diff, `r` reloads it after new commits, and `b` switches branches and shows the PR diff of the one switched to.
+The PR diff (`pr`) and the commits of the Git log (`Ctrl+L`) take the keys above too, except opening the PR diff, and, in the Git log, opening the Git log and switching branches (`b`). The file browser (`f`, from where `f` or `Esc` comes back) and jumping to a definition (`go`) work in the PR diff, whose files are those of the branch checked out, but not in the Git log. The PR + local diff (`ppr`) is the PR diff with the local changes on top, committed or not, untracked files included: its lines are those of the files as they are now, so a comment left for Claude Code stays on its lines, and what Claude Code changes shows there within a couple of seconds, marked `┃` until it is pushed. In the PR diff, `r` reloads it after new commits, and `b` switches branches and shows the PR diff of the one switched to.
 
 ## Asking Claude Code
 

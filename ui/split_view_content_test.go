@@ -453,21 +453,6 @@ func TestSplitViewFolds(t *testing.T) {
 		t.Errorf("indicator row must be toggleable")
 	}
 
-	// The paired row maps to both the '-' and the '+' diff line
-	pair := findSplitRow(content, "X")
-	if start, end, ok := content.DiffRange(pair, pair); !ok || start != 9 || end != 10 {
-		t.Errorf("DiffRange(pair): got %d-%d %v, want 9-10 true", start, end, ok)
-	}
-	if row := content.RowForDiffIdx(10); row != pair {
-		t.Errorf("RowForDiffIdx(10): got %d, want %d", row, pair)
-	}
-	if _, _, ok := content.DiffRange(indicator, indicator); ok {
-		t.Errorf("DiffRange over a fold row must report no diff lines")
-	}
-	if start, end, ok := content.DiffRange(0, len(content.Rows)-1); !ok || start != 0 || end != 17 {
-		t.Errorf("DiffRange(all): got %d-%d %v, want 0-17 true", start, end, ok)
-	}
-
 	// Expanding shows the file lines with old numbers shifted by the hunks above
 	foldState.ToggleExpand("fold-15-18")
 	content = generateSplitViewContent(splitFoldDiff, oldLineMap, newLineMap, foldState, "test.txt", repoRoot)

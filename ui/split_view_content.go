@@ -422,28 +422,6 @@ func splitLineNums(oldNum, newNum, maxDigits int) (string, string) {
 	return beforeLineNum, afterLineNum
 }
 
-// DiffRange returns the range of diff display indices shown on rows
-// startRow..endRow, skipping fold rows. ok is false when the rows show no
-// diff line at all.
-func (c *SplitViewContent) DiffRange(startRow, endRow int) (start, end int, ok bool) {
-	if startRow > endRow {
-		startRow, endRow = endRow, startRow
-	}
-	start, end = -1, -1
-	for r := startRow; r <= endRow; r++ {
-		if r < 0 || r >= len(c.Rows) || c.Rows[r].DiffStart < 0 {
-			continue
-		}
-		if start < 0 || c.Rows[r].DiffStart < start {
-			start = c.Rows[r].DiffStart
-		}
-		if c.Rows[r].DiffEnd > end {
-			end = c.Rows[r].DiffEnd
-		}
-	}
-	return start, end, start >= 0
-}
-
 // RowToDiffIdx maps each row that shows diff lines to the last diff display
 // index on it (the '+' side of a paired row). Fold rows are absent.
 func (c *SplitViewContent) RowToDiffIdx() map[int]int {
@@ -454,17 +432,6 @@ func (c *SplitViewContent) RowToDiffIdx() map[int]int {
 		}
 	}
 	return mapping
-}
-
-// RowForDiffIdx returns the row showing the given diff display index, or the
-// first row after it when it is not shown. Returns the last row if none follows.
-func (c *SplitViewContent) RowForDiffIdx(idx int) int {
-	for r, row := range c.Rows {
-		if row.DiffStart >= 0 && row.DiffEnd >= idx {
-			return r
-		}
-	}
-	return len(c.Rows) - 1
 }
 
 // FoldIDAtRow returns the ID of the toggleable fold shown on the row, or ""

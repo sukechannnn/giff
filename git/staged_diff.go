@@ -5,10 +5,6 @@ import (
 	"os/exec"
 )
 
-func GetStagedDiff(filePath string, repoRoot string) (string, error) {
-	return GetStagedDiffWithOptions(filePath, repoRoot, false)
-}
-
 func GetStagedDiffWithOptions(filePath string, repoRoot string, ignoreWhitespace bool) (string, error) {
 	// Run `git diff --cached` (add -- so it works even for deleted files)
 	// -c core.quotepath=false prevents escaping of multibyte filenames

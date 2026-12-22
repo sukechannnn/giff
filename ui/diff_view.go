@@ -3,8 +3,6 @@ package ui
 import (
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -31,25 +29,22 @@ type DiffViewContext struct {
 	mainView        tview.Primitive // root layout, restored after a confirmation modal
 
 	// State
-	cursorY               *int
-	selectStart           *int
-	selectEnd             *int
-	isSelecting           *bool
-	isSplitView           *bool
-	leftPaneFocused       *bool
-	currentDiffText       *string
-	currentFile           *string
-	currentStatus         *string
-	savedTargetFile       *string
-	preferUnstagedSection *bool
-	currentSelection      *int
-	fileList              *[]FileEntry
-	preserveScrollRow     *int  // preserve file list scroll position
-	ignoreWhitespace      *bool // ignore whitespace mode
+	cursorY           *int
+	selectStart       *int
+	selectEnd         *int
+	isSelecting       *bool
+	isSplitView       *bool
+	leftPaneFocused   *bool
+	currentDiffText   *string
+	currentFile       *string
+	currentStatus     *string
+	currentSelection  *int
+	fileList          *[]FileEntry
+	preserveScrollRow *int  // preserve file list scroll position
+	ignoreWhitespace  *bool // ignore whitespace mode
 
 	// Paths
-	repoRoot  string
-	patchPath string
+	repoRoot string
 
 	// Key handling state
 	gPressed  *bool
@@ -75,10 +70,7 @@ type DiffViewContext struct {
 	searchCursorYBeforeSearch *int    // cursor position before search started
 
 	// Mode
-	readOnly bool // if true, disable staging/discard operations
-
-	// Undo stack for staging operations (nil in read-only mode)
-	undoStack *UndoStack
+	readOnly bool // the files are those of a commit or a pull request, not the local changes
 
 	// Callbacks
 	updateFileListView     func()
@@ -86,7 +78,6 @@ type DiffViewContext struct {
 	updateGlobalStatus     func(string, string)
 	setGlobalStatusText    func(string) // set status text directly (no timer)
 	refreshFileList        func()
-	onUpdate               func()
 	updateCurrentDiffText  func(string, string, string, *string, bool)
 	updateStatusTitle      func()
 	onEsc                  func()          // if non-nil, call this instead of returning to left pane on Esc
@@ -155,65 +146,6 @@ type DiffViewContext struct {
 	// under it, opened with 'i' until the cursor leaves the row
 	commentOpen    bool
 	commentOpenRow int
-}
-
-// applyUndoRedoInDiffView runs the given undo/redo action and refreshes both
-// the file list and the diff view to reflect the restored index state.
-func applyUndoRedoInDiffView(ctx *DiffViewContext, action func() (string, error), verb string) {
-	if ctx.undoStack == nil {
-		return
-	}
-	desc, err := action()
-	if err != nil {
-		if ctx.updateGlobalStatus != nil {
-			ctx.updateGlobalStatus(fmt.Sprintf("Nothing to %s", verb), "yellow")
-		}
-		return
-	}
-
-	ctx.refreshFileList()
-
-	// Try to locate the current file in the refreshed list so we can rebuild
-	// the diff against an accurate status. If missing, hand off to onUpdate.
-	currentFile := *ctx.currentFile
-	foundStatus := ""
-	if currentFile != "" {
-		// Prefer the same status we had; fall back to any entry with the path.
-		for _, fe := range *ctx.fileList {
-			if fe.IsDirectory || fe.Path != currentFile {
-				continue
-			}
-			if fe.StageStatus == *ctx.currentStatus {
-				foundStatus = fe.StageStatus
-				break
-			}
-			if foundStatus == "" {
-				foundStatus = fe.StageStatus
-			}
-		}
-	}
-
-	if foundStatus != "" {
-		*ctx.currentStatus = foundStatus
-		ctx.updateCurrentDiffText(currentFile, foundStatus, ctx.repoRoot, ctx.currentDiffText, *ctx.ignoreWhitespace)
-		*ctx.isSelecting = false
-		*ctx.selectStart = -1
-		*ctx.selectEnd = -1
-		if ctx.viewUpdater != nil {
-			ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
-		}
-		ctx.updateFileListView()
-	} else if ctx.onUpdate != nil {
-		ctx.onUpdate()
-	}
-
-	if ctx.updateGlobalStatus != nil {
-		label := "Undone"
-		if verb == "redo" {
-			label = "Redone"
-		}
-		ctx.updateGlobalStatus(fmt.Sprintf("%s: %s", label, desc), "forestgreen")
-	}
 }
 
 // moveCursorDown moves the cursor down by one line (same behavior as 'j').
@@ -390,8 +322,8 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 			return nil
 		}
 
-		// The whole file has no diff to stage, discard, fold, split or re-read
-		// without whitespace, and those keys would put a diff in its place
+		// The whole file has no diff to fold, split or re-read without
+		// whitespace, and those keys would put a diff in its place
 		if inFileView(ctx) && diffOnlyKey(event) {
 			ctx.updateGlobalStatus("Not available in the file view (f: back to diff)", "tomato")
 			return nil
@@ -542,12 +474,6 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 			return nil
 		case tcell.KeyBacktab:
 			moveCursorUp(ctx)
-			return nil
-		case tcell.KeyCtrlR:
-			if ctx.readOnly {
-				return nil
-			}
-			applyUndoRedoInDiffView(ctx, ctx.undoStack.Redo, "redo")
 			return nil
 		case tcell.KeyRune:
 			switch keyRune(event) {
@@ -885,12 +811,6 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 					moveWordCursor(ctx, direction)
 				}
 				return nil
-			case 'u':
-				if ctx.readOnly {
-					return nil
-				}
-				applyUndoRedoInDiffView(ctx, ctx.undoStack.Undo, "undo")
-				return nil
 			case 'v':
 				if ctx.readOnly && missingFromWorkTree(ctx.repoRoot, *ctx.currentFile) {
 					ctx.updateGlobalStatus("Not in the working tree: "+*ctx.currentFile, "tomato")
@@ -898,25 +818,10 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 				}
 				// Open file in $EDITOR at current line
 				if *ctx.currentFile != "" {
-					editor := os.Getenv("EDITOR")
-					if editor == "" {
-						editor = "vim"
+					if err := openInEditor(ctx.app, ctx.repoRoot, *ctx.currentFile, getCursorFileLineNumber(ctx)); err != nil {
+						ctx.updateGlobalStatus(tview.Escape(err.Error()), "tomato")
+						return nil
 					}
-					lineNum := getCursorFileLineNumber(ctx)
-					editorBase := filepath.Base(editor)
-					ctx.app.Suspend(func() {
-						var cmd *exec.Cmd
-						if lineNum > 0 && (editorBase == "vim" || editorBase == "nvim") {
-							cmd = exec.Command(editor, fmt.Sprintf("+%d", lineNum), *ctx.currentFile)
-						} else {
-							cmd = exec.Command(editor, *ctx.currentFile)
-						}
-						cmd.Dir = ctx.repoRoot
-						cmd.Stdin = os.Stdin
-						cmd.Stdout = os.Stdout
-						cmd.Stderr = os.Stderr
-						cmd.Run()
-					})
 					// Clear selection
 					*ctx.isSelecting = false
 					*ctx.selectStart = -1
@@ -935,42 +840,6 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 						ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
 					}
 				}
-				return nil
-			case 'c':
-				if ctx.readOnly && missingFromWorkTree(ctx.repoRoot, *ctx.currentFile) {
-					ctx.updateGlobalStatus("Not in the working tree: "+*ctx.currentFile, "tomato")
-					return nil
-				}
-				// Open file in VSCode at current line
-				if *ctx.currentFile != "" {
-					lineNum := getCursorFileLineNumber(ctx)
-					var arg string
-					if lineNum > 0 {
-						arg = fmt.Sprintf("%s:%d", *ctx.currentFile, lineNum)
-					} else {
-						arg = *ctx.currentFile
-					}
-					cmd := exec.Command("code", "-g", arg)
-					cmd.Dir = ctx.repoRoot
-					if err := cmd.Start(); err != nil {
-						ctx.updateGlobalStatus("Failed to open VSCode", "tomato")
-					}
-					// Clear selection
-					*ctx.isSelecting = false
-					*ctx.selectStart = -1
-					*ctx.selectEnd = -1
-					if ctx.viewUpdater != nil {
-						ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
-					}
-				}
-				return nil
-			case 'd':
-				// Nothing can be discarded from the PR diff or the Git log
-				if ctx.readOnly {
-					ctx.updateGlobalStatus("Nothing to discard here (Esc: back)", "tomato")
-					return nil
-				}
-				discardSelectedLines(ctx)
 				return nil
 			case 'f':
 				if ctx.toggleFileView != nil {
@@ -1011,136 +880,6 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 
 						if ctx.viewUpdater != nil {
 							ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
-						}
-					}
-				}
-				return nil
-			case 'a':
-				if ctx.readOnly {
-					return nil
-				}
-				snapshot, _ := ctx.undoStack.CaptureSnapshot()
-				selectStart, selectEnd, ok := selectionToDiffDisplayRange(ctx)
-				if !ok {
-					return nil
-				}
-
-				params := commands.CommandAParams{
-					SelectStart:        selectStart,
-					SelectEnd:          selectEnd,
-					CurrentFile:        *ctx.currentFile,
-					CurrentStatus:      *ctx.currentStatus,
-					CurrentDiffText:    *ctx.currentDiffText,
-					RepoRoot:           ctx.repoRoot,
-					UpdateGlobalStatus: ctx.updateGlobalStatus,
-					IsSplitView:        *ctx.isSplitView,
-				}
-
-				result, err := commands.CommandA(params)
-				if err != nil {
-					return nil
-				}
-				if result == nil {
-					return nil
-				}
-
-				// Only push the snapshot if the index actually changed (skip no-op
-				// cases such as selections that contained only context lines).
-				if result.NewDiffText != params.CurrentDiffText {
-					desc := "stage lines in " + *ctx.currentFile
-					if params.CurrentStatus == "staged" {
-						desc = "unstage lines in " + *ctx.currentFile
-					}
-					ctx.undoStack.Push(snapshot, desc)
-				}
-
-				applyDiffChange(ctx, result.NewDiffText, result.NewCursorPos)
-				return nil
-			case 'A':
-				if ctx.readOnly {
-					return nil
-				}
-				// Stage/unstage the current file
-				if *ctx.currentFile != "" {
-					snapshot, _ := ctx.undoStack.CaptureSnapshot()
-					var cmd *exec.Cmd
-					if *ctx.currentStatus == "staged" {
-						cmd = exec.Command("git", "-c", "core.quotepath=false", "reset", "HEAD", *ctx.currentFile)
-					} else {
-						cmd = exec.Command("git", "-c", "core.quotepath=false", "add", *ctx.currentFile)
-					}
-					cmd.Dir = ctx.repoRoot
-
-					err := cmd.Run()
-					if err == nil {
-						wasStaged := (*ctx.currentStatus == "staged")
-						desc := "stage " + *ctx.currentFile
-						if wasStaged {
-							desc = "unstage " + *ctx.currentFile
-						}
-						ctx.undoStack.Push(snapshot, desc)
-
-						var newDiffText string
-						if *ctx.currentStatus == "staged" {
-							// Show diff of now-unstaged file
-							*ctx.currentStatus = "unstaged"
-							newDiffText, _ = git.GetFileDiff(*ctx.currentFile, ctx.repoRoot)
-						} else {
-							// Show diff of now-staged file
-							*ctx.currentStatus = "staged"
-							newDiffText, _ = git.GetStagedDiff(*ctx.currentFile, ctx.repoRoot)
-						}
-						if util.IsBinaryDiff(newDiffText) {
-							newDiffText = util.FormatBinaryNotice(*ctx.currentFile)
-						}
-						*ctx.currentDiffText = newDiffText
-
-						// Reset cursor and selection
-						*ctx.isSelecting = false
-						*ctx.selectStart = -1
-						*ctx.selectEnd = -1
-						*ctx.cursorY = 0
-
-						// Redraw
-						if ctx.viewUpdater != nil {
-							ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
-						}
-
-						// Update status
-						if wasStaged {
-							ctx.updateGlobalStatus("File unstaged successfully!", "forestgreen")
-						} else {
-							ctx.updateGlobalStatus("File staged successfully!", "forestgreen")
-						}
-
-						// Call refreshFileList to get the latest state
-						ctx.refreshFileList()
-
-						// Redraw file list and keep selection on the same file under
-						// its new status. Doing this in-place (instead of calling
-						// onUpdate, which rebuilds the whole UI) preserves focus on
-						// the diff view so subsequent keys still hit it.
-						ctx.updateFileListView()
-
-						newSelection := -1
-						for i, fileEntry := range *ctx.fileList {
-							if !fileEntry.IsDirectory &&
-								fileEntry.Path == *ctx.currentFile &&
-								fileEntry.StageStatus == *ctx.currentStatus {
-								newSelection = i
-								break
-							}
-						}
-						if newSelection >= 0 {
-							*ctx.currentSelection = newSelection
-							ctx.updateFileListView()
-						}
-					} else {
-						// Error case
-						if *ctx.currentStatus == "staged" {
-							ctx.updateGlobalStatus("Failed to unstage file", "tomato")
-						} else {
-							ctx.updateGlobalStatus("Failed to stage file", "tomato")
 						}
 					}
 				}
@@ -1584,13 +1323,10 @@ func copyLineReference(ctx *DiffViewContext) {
 	}
 }
 
-// diffOnlyKey reports whether event is a key that works on a diff: staging,
-// discarding, undo / redo, folding, the split view and hiding whitespace
+// diffOnlyKey reports whether event is a key that works on a diff: folding,
+// the split view and hiding whitespace
 func diffOnlyKey(event *tcell.EventKey) bool {
-	if event.Key() == tcell.KeyCtrlR {
-		return true
-	}
-	return event.Key() == tcell.KeyRune && strings.ContainsRune("aAduesw", keyRune(event))
+	return event.Key() == tcell.KeyRune && strings.ContainsRune("esw", keyRune(event))
 }
 
 // getCursorFileLineNumber returns the line number of the current file that the
@@ -1833,190 +1569,4 @@ func moveToPrevMatch(ctx *DiffViewContext) {
 		ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
 	}
 	showSearchPosition(ctx)
-}
-
-// selectionToDiffDisplayRange converts the selected view rows to the diff
-// display indices (header-less, fold-less) that the staging commands expect.
-// Returns -1, -1 when nothing is selected, and ok=false when the selection
-// covers no diff line (only fold rows).
-func selectionToDiffDisplayRange(ctx *DiffViewContext) (start, end int, ok bool) {
-	start, end = *ctx.selectStart, *ctx.selectEnd
-	if start < 0 || end < 0 {
-		return -1, -1, true
-	}
-	if *ctx.isSplitView {
-		// Split rows pair '-' and '+' lines and include folds, so
-		// convert the selected rows to the diff lines they show
-		content := getCachedSplitContent(*ctx.currentDiffText, ctx.foldState, *ctx.currentFile, ctx.repoRoot)
-		return content.DiffRange(start, end)
-	}
-	// Fold rows are not diff lines, so use the diff lines the selection spans
-	if start > end {
-		start, end = end, start
-	}
-	displayMapping := MapUnifiedDisplayToOriginalIdx(*ctx.currentDiffText, ctx.foldState, *ctx.currentFile, ctx.repoRoot)
-	diffStart, diffEnd := -1, -1
-	for row := start; row <= end; row++ {
-		mapped, found := displayMapping[row]
-		if !found {
-			continue
-		}
-		if diffStart < 0 {
-			diffStart = mapped
-		}
-		diffEnd = mapped
-	}
-	return diffStart, diffEnd, diffStart >= 0
-}
-
-// applyDiffChange shows newDiffText after an operation changed the file's
-// diff: it clears the selection, places the cursor near newCursorPos (a diff
-// display index) and refreshes the file list.
-func applyDiffChange(ctx *DiffViewContext, newDiffText string, newCursorPos int) {
-	*ctx.currentDiffText = newDiffText
-
-	// Deselect and update cursor position
-	*ctx.isSelecting = false
-	*ctx.selectStart = -1
-	*ctx.selectEnd = -1
-
-	// Cursor position boundary check
-	diffGone := len(strings.TrimSpace(newDiffText)) == 0
-	if *ctx.isSplitView && !diffGone {
-		// newCursorPos is a diff line index; find the row showing it
-		content := getCachedSplitContent(newDiffText, ctx.foldState, *ctx.currentFile, ctx.repoRoot)
-		newCursorPos = content.RowForDiffIdx(newCursorPos)
-		if newCursorPos < 0 {
-			newCursorPos = 0
-		}
-	} else if !diffGone {
-		coloredDiff := ColorizeDiff(newDiffText)
-		diffLines := util.SplitLines(coloredDiff)
-		maxLines := len(diffLines) - 1
-		if maxLines < 0 {
-			maxLines = 0
-		}
-		if newCursorPos > maxLines {
-			newCursorPos = maxLines
-		}
-		if newCursorPos < 0 {
-			newCursorPos = 0
-		}
-	} else {
-		newCursorPos = 0
-	}
-	*ctx.cursorY = newCursorPos
-
-	// Redraw
-	if ctx.viewUpdater != nil {
-		ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
-	}
-
-	// Internally update file list
-	ctx.refreshFileList()
-
-	if diffGone {
-		// If diff is gone, fully update
-		if ctx.onUpdate != nil {
-			ctx.onUpdate()
-		}
-		return
-	}
-
-	// Save currently selected file and status
-	var currentlySelectedFile string
-	var currentlySelectedStatus string
-	if *ctx.currentSelection >= 0 && *ctx.currentSelection < len(*ctx.fileList) {
-		fileEntry := (*ctx.fileList)[*ctx.currentSelection]
-		currentlySelectedFile = fileEntry.Path
-		currentlySelectedStatus = fileEntry.StageStatus
-	}
-
-	// Redraw file list
-	ctx.updateFileListView()
-
-	// Restore selection position (search by both filename and status)
-	newSelection := -1
-	for i, fileEntry := range *ctx.fileList {
-		if fileEntry.Path == currentlySelectedFile && fileEntry.StageStatus == currentlySelectedStatus {
-			newSelection = i
-			break
-		}
-	}
-	if newSelection >= 0 {
-		*ctx.currentSelection = newSelection
-	} else if *ctx.currentSelection >= len(*ctx.fileList) {
-		*ctx.currentSelection = len(*ctx.fileList) - 1
-	}
-
-	// Update file list again if selection position changed
-	ctx.updateFileListView()
-}
-
-// discardSelectedLines reverts the selected changes in the working tree after
-// asking for confirmation. Discarded changes cannot be undone, as undo only
-// restores the index.
-func discardSelectedLines(ctx *DiffViewContext) {
-	if *ctx.currentFile == "" || len(strings.TrimSpace(*ctx.currentDiffText)) == 0 {
-		return
-	}
-	if *ctx.currentStatus == "staged" {
-		ctx.updateGlobalStatus("Cannot discard staged changes. Use 'a' to unstage first.", "tomato")
-		return
-	}
-	if !*ctx.isSelecting {
-		ctx.updateGlobalStatus("Select lines with 'V' to discard them", "yellow")
-		return
-	}
-
-	selectStart, selectEnd, ok := selectionToDiffDisplayRange(ctx)
-	if !ok || !commands.HasChangesInRange(*ctx.currentDiffText, selectStart, selectEnd) {
-		ctx.updateGlobalStatus("No changes to discard in the selection", "yellow")
-		return
-	}
-
-	file := *ctx.currentFile
-	status := *ctx.currentStatus
-	diffText := *ctx.currentDiffText
-
-	returnToDiff := func() {
-		ctx.app.SetRoot(ctx.mainView, true)
-		if *ctx.isSplitView {
-			ctx.app.SetFocus(ctx.splitViewFlex)
-		} else {
-			ctx.app.SetFocus(ctx.diffView)
-		}
-	}
-
-	modal := tview.NewModal().
-		SetText("Discard the selected changes in " + file + "?\nThis cannot be undone.").
-		AddButtons([]string{"Discard", "Cancel"}).
-		SetDoneFunc(func(buttonIndex int, buttonLabel string) {
-			returnToDiff()
-			if buttonLabel != "Discard" {
-				return
-			}
-
-			err := commands.DiscardSelectedLines(commands.DiscardSelectedLinesParams{
-				SelectStart:     selectStart,
-				SelectEnd:       selectEnd,
-				CurrentFile:     file,
-				CurrentDiffText: diffText,
-				RepoRoot:        ctx.repoRoot,
-			})
-			if err != nil {
-				ctx.updateGlobalStatus(err.Error(), "tomato")
-				return
-			}
-
-			var newDiffText string
-			ctx.updateCurrentDiffText(file, status, ctx.repoRoot, &newDiffText, *ctx.ignoreWhitespace)
-			applyDiffChange(ctx, newDiffText, selectStart)
-			ctx.updateGlobalStatus("Selected changes discarded", "forestgreen")
-		})
-
-	pages := tview.NewPages().
-		AddPage("main", ctx.mainView, true, true).
-		AddPage("modal", modal, true, true)
-	ctx.app.SetRoot(pages, true)
 }
