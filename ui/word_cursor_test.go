@@ -50,7 +50,7 @@ func TestLineWordsRuby(t *testing.T) {
 	}
 	// Other languages keep the marks out of the word
 	if w := lineWords("ok := m[key]!", splitBefore, false); w[len(w)-1].text != "key" {
-		t.Errorf("lineWords() outside Ruby = %q, want the ! left out", w)
+		t.Errorf("lineWords() outside Ruby = %v, want the ! left out", w)
 	}
 }
 
