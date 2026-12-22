@@ -2,6 +2,7 @@ package git
 
 import (
 	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 )
@@ -23,6 +24,29 @@ func OpenBranchInBrowser(repoRoot string) (string, error) {
 	if view.Run() == nil {
 		return "the pull request of " + branch, nil
 	}
+	return browseBranch(repoRoot, branch)
+}
+
+// OpenInBrowser opens, with the GitHub CLI, the pull request of the branch b
+// in the browser, or the branch itself on GitHub when it has none. It
+// returns what it opened, to tell.
+func (b Branch) OpenInBrowser(repoRoot string) (string, error) {
+	if b.PR == nil {
+		return browseBranch(repoRoot, b.Name)
+	}
+	view := exec.Command("gh", "pr", "view", fmt.Sprint(b.PR.Number), "--web")
+	view.Dir = repoRoot
+	if output, err := view.CombinedOutput(); err != nil {
+		if msg := failureReason(string(output)); msg != "" {
+			return "", errors.New(msg)
+		}
+		return "", err
+	}
+	return fmt.Sprintf("#%d of %s", b.PR.Number, b.Name), nil
+}
+
+// browseBranch opens the branch on GitHub in the browser
+func browseBranch(repoRoot, branch string) (string, error) {
 	browse := exec.Command("gh", "browse", "--branch", branch)
 	browse.Dir = repoRoot
 	if output, err := browse.CombinedOutput(); err != nil {

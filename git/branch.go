@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // PullRequest is a pull request, as the GitHub CLI lists it
@@ -23,6 +24,12 @@ type PullRequest struct {
 	State string `json:"state"`
 	// ReviewDecision is APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED or ""
 	ReviewDecision string `json:"reviewDecision"`
+	// Author is who opened the pull request
+	Author struct {
+		Login string `json:"login"`
+	} `json:"author"`
+	// Mine is whether that is the user of the GitHub CLI
+	Mine bool `json:"-"`
 	// Closes is the issues the pull request says it closes
 	Closes []struct {
 		Number int `json:"number"`
@@ -67,9 +74,11 @@ func BranchIssue(name string) int {
 // Branches lists the branches to switch to, and the current one among them,
 // which it returns as well. The branches of the issue the current one works
 // on come first, then the bases of the current branch's pull request,
-// followed by the default branch, the local branches by their last commit,
-// those of one issue together, and the branches of the other open pull
-// requests.
+// followed by the default branch. The others follow in four groups: the
+// branches of the user's own pull requests, the user's branches without one,
+// the branches of the pull requests of others, and the branches of others
+// without one. Those with a pull request are in the order the pull requests
+// were opened, those without have the one created last first.
 //
 // Without the GitHub CLI, or outside GitHub, only the local branches are
 // listed.
@@ -87,6 +96,13 @@ type LocalBranches struct {
 	Names   []string // the one with the latest commit first
 	Current string   // "" on a detached HEAD
 	Default string   // origin's default branch, "" when it is not known
+	// Created is when each branch was created, in seconds: the oldest entry
+	// of its reflog, or its last commit when the reflog tells nothing
+	Created map[string]int64
+	// Mine is the branches the user made, as far as Git tells: those
+	// created here other than from the remote branch of the name, and those
+	// whose last commit is the user's
+	Mine map[string]bool
 }
 
 // ReadLocalBranches reads the local branches of the repository
@@ -95,7 +111,53 @@ func ReadLocalBranches(repoRoot string) (LocalBranches, error) {
 	if err != nil {
 		return LocalBranches{}, err
 	}
-	return LocalBranches{Names: names, Current: current, Default: defaultBranch(repoRoot)}, nil
+	local := LocalBranches{Names: names, Current: current, Default: defaultBranch(repoRoot)}
+	local.Created, local.Mine = branchOrigins(repoRoot)
+	return local, nil
+}
+
+// branchOrigins tells of each local branch when it was created and whether
+// the user made it, as LocalBranches has them
+func branchOrigins(repoRoot string) (created map[string]int64, mine map[string]bool) {
+	created, mine = map[string]int64{}, map[string]bool{}
+	git := func(args ...string) string {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repoRoot
+		output, _ := cmd.Output()
+		return strings.TrimRight(string(output), "\n")
+	}
+	email := "<" + git("config", "user.email") + ">"
+	for _, line := range strings.Split(git("for-each-ref", "--format=%(refname:short)%09%(committerdate:unix)%09%(authoremail)", "refs/heads"), "\n") {
+		fields := strings.Split(line, "\t")
+		if len(fields) != 3 {
+			continue
+		}
+		created[fields[0]], _ = strconv.ParseInt(fields[1], 10, 64)
+		mine[fields[0]] = email != "<>" && strings.EqualFold(fields[2], email)
+	}
+	// The reflogs, the newest entry of each first: the last one of a branch
+	// is the oldest, of when it was created unless that has expired
+	selector := regexp.MustCompile(`^(.+)@\{(\d+)\}$`)
+	for _, line := range strings.Split(git("log", "-g", "--branches", "--date=unix", "--format=%gd%x09%gs"), "\n") {
+		entry, subject, _ := strings.Cut(line, "\t")
+		m := selector.FindStringSubmatch(entry)
+		if m == nil {
+			continue
+		}
+		name := m[1]
+		if _, local := mine[name]; !local {
+			continue
+		}
+		if at, err := strconv.ParseInt(m[2], 10, 64); err == nil {
+			created[name] = at
+		}
+		// A branch checked out from the remote one of its name is as likely
+		// someone else's
+		if from, ok := strings.CutPrefix(subject, "branch: Created from "); ok && from != name && !strings.HasSuffix(from, "/"+name) {
+			mine[name] = true
+		}
+	}
+	return created, mine
 }
 
 // withoutDefault returns the local branches but the default one, which is
@@ -119,7 +181,7 @@ func (l LocalBranches) PullRequests(repoRoot string) []PullRequest {
 // With lists the branches to switch to with what the pull requests prs
 // tell of them, in the order Branches describes
 func (l LocalBranches) With(prs []PullRequest) []Branch {
-	return orderBranches(l.Names, l.Current, l.Default, prs)
+	return orderBranches(l, prs)
 }
 
 // PullRequests returns the latest pull requests of the repository, as
@@ -134,7 +196,15 @@ func PullRequests(repoRoot string, branches ...string) []PullRequest {
 		asked = append(asked, found)
 		go func(names []string) { found <- pullRequestsOf(repoRoot, names) }(branches[start:end])
 	}
+	viewer := make(chan string, 1)
+	go func() { viewer <- viewerLogin(repoRoot) }()
 	prs := openPullRequests(repoRoot)
+	defer func() {
+		login := <-viewer
+		for i := range prs {
+			prs[i].Mine = login != "" && prs[i].Author.Login == login
+		}
+	}()
 	listed := map[int]bool{}
 	for _, pr := range prs {
 		listed[pr.Number] = true
@@ -150,6 +220,26 @@ func PullRequests(repoRoot string, branches ...string) []PullRequest {
 	return prs
 }
 
+var viewer struct {
+	sync.Mutex
+	login string
+}
+
+// viewerLogin returns the GitHub login of the user of the GitHub CLI, asked
+// once, or "" when the GitHub CLI is missing or fails
+func viewerLogin(repoRoot string) string {
+	viewer.Lock()
+	defer viewer.Unlock()
+	if viewer.login == "" {
+		cmd := exec.Command("gh", "api", "user", "--jq", ".login")
+		cmd.Dir = repoRoot
+		if output, err := cmd.Output(); err == nil {
+			viewer.login = strings.TrimSpace(string(output))
+		}
+	}
+	return viewer.login
+}
+
 // pullRequestsQuery is the GraphQL query for the latest pull requests of
 // each of the branches named, the newest first
 func pullRequestsQuery(branches []string) string {
@@ -158,7 +248,7 @@ func pullRequestsQuery(branches []string) string {
 	for i, name := range branches {
 		quoted, _ := json.Marshal(name)
 		fmt.Fprintf(&query, " b%d: pullRequests(headRefName: %s, first: 5, orderBy: {field: CREATED_AT, direction: DESC})"+
-			" { nodes { number title headRefName baseRefName isDraft state } }", i, quoted)
+			" { nodes { number title headRefName baseRefName isDraft state author { login } } }", i, quoted)
 	}
 	query.WriteString(" } }")
 	return query.String()
@@ -203,7 +293,8 @@ func pullRequestsOf(repoRoot string, branches []string) []PullRequest {
 // orderBranches merges the local branches, newest first, with the head
 // branches of the open pull requests, also newest first, in the order
 // Branches describes
-func orderBranches(locals []string, current, defaultName string, prs []PullRequest) []Branch {
+func orderBranches(l LocalBranches, prs []PullRequest) []Branch {
+	locals, current, defaultName := l.Names, l.Current, l.Default
 	prByHead := map[string]*PullRequest{}
 	for i := range prs {
 		// Pull requests from forks can share a head name, and a branch can
@@ -268,14 +359,6 @@ func orderBranches(locals []string, current, defaultName string, prs []PullReque
 		sort.SliceStable(with, func(i, j int) bool { return prByHead[with[i]].Number < prByHead[with[j]].Number })
 		return append(with, without...)
 	}
-	addIssue := func(issue int) {
-		if issue == 0 {
-			return
-		}
-		for _, name := range ofIssue(issue) {
-			add(name, 0)
-		}
-	}
 
 	// The chain of bases, worked out before any is listed
 	type base struct {
@@ -306,13 +389,39 @@ func orderBranches(locals []string, current, defaultName string, prs []PullReque
 	if isLocal[defaultName] || prByHead[defaultName] != nil {
 		add(defaultName, 0)
 	}
-	for _, name := range locals {
-		// With the other branches of its issue, in their order
-		addIssue(issueOf(name))
-		add(name, 0)
+
+	// The others: one's own before those of others, and of each those with
+	// a pull request first
+	var rest []string
+	for _, name := range names {
+		if name != "" && !listed[name] {
+			rest = append(rest, name)
+		}
 	}
-	for _, head := range openHeads {
-		add(head, 0)
+	group := func(name string) int {
+		switch pr := prByHead[name]; {
+		case pr != nil && pr.Mine:
+			return 0
+		case pr == nil && l.Mine[name]:
+			return 1
+		case pr != nil:
+			return 2
+		}
+		return 3
+	}
+	sort.SliceStable(rest, func(i, j int) bool {
+		a, b := rest[i], rest[j]
+		if group(a) != group(b) {
+			return group(a) < group(b)
+		}
+		if prByHead[a] != nil {
+			// The numbers follow the order the pull requests were opened
+			return prByHead[a].Number < prByHead[b].Number
+		}
+		return l.Created[a] > l.Created[b]
+	})
+	for _, name := range rest {
+		add(name, 0)
 	}
 	return ordered
 }
@@ -383,7 +492,7 @@ func openPullRequests(repoRoot string) []PullRequest {
 		cmd.Dir = repoRoot
 		return cmd.Output()
 	}
-	const fields = "number,title,headRefName,baseRefName,isDraft"
+	const fields = "number,title,headRefName,baseRefName,isDraft,author"
 	// How the reviews stand is slow to ask of every pull request, and is
 	// asked of one's own open ones only, meanwhile. The issues a pull
 	// request closes are slower still, and left out.
@@ -423,7 +532,7 @@ func openPullRequests(repoRoot string) []PullRequest {
 // with the GitHub CLI, which fetches it and brings the local branch up to
 // date, so what is shown is what the pull request has; any other branch is
 // switched to with git switch. On failure the error carries what the command
-// printed.
+// printed. A DivergedError tells that the branch is switched to all the same.
 func SwitchBranch(repoRoot string, b Branch) error {
 	var cmd *exec.Cmd
 	if b.PR != nil && b.PR.IsOpen() {
@@ -436,12 +545,27 @@ func SwitchBranch(repoRoot string, b Branch) error {
 		if m := usedByWorktree.FindStringSubmatch(string(output)); m != nil {
 			return &WorktreeInUseError{Branch: b.Name, Path: m[1], Short: shortWorktreePath(repoRoot, m[1])}
 		}
+		// gh checks the branch out before it fast-forwards it
+		if strings.Contains(string(output), "Not possible to fast-forward") && CurrentBranch(repoRoot) == b.Name {
+			return &DivergedError{Branch: b.Name}
+		}
 		if msg := failureDetail(string(output)); msg != "" {
 			return fmt.Errorf("%s", msg)
 		}
 		return err
 	}
 	return nil
+}
+
+// DivergedError tells that a branch is switched to but not brought up to
+// date: it and its pull request each have commits the other has not, as
+// after a force push, and which to keep is not for giff to say
+type DivergedError struct {
+	Branch string
+}
+
+func (e *DivergedError) Error() string {
+	return e.Branch + " has diverged from its pull request"
 }
 
 // WorktreeInUseError is why a branch cannot be switched to: another

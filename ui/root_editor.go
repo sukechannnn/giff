@@ -1502,7 +1502,10 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 			go func() {
 				err := git.SwitchBranch(repoRoot, b)
 				app.QueueUpdateDraw(func() {
-					if err != nil {
+					// Diverged from its pull request, the branch is switched
+					// to all the same
+					var diverged *git.DivergedError
+					if err != nil && !errors.As(err, &diverged) {
 						// Which worktree has the branch is all there is to tell
 						var inUse *git.WorktreeInUseError
 						if errors.As(err, &inUse) {
@@ -1536,7 +1539,11 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 					if b.PR != nil {
 						message += fmt.Sprintf(" (#%d)  pr: PR diff", b.PR.Number)
 					}
-					updateGlobalStatus(message, "forestgreen")
+					if diverged != nil {
+						updateGlobalStatus("Switched to "+tview.Escape(b.Name)+", not updated: it has diverged from the pull request (commits on both sides)", "darkorange")
+					} else {
+						updateGlobalStatus(message, "forestgreen")
+					}
 					if then != nil {
 						then()
 						hold("Loading " + tview.Escape(b.Name) + "...")
@@ -1557,7 +1564,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 			return false
 		}
 		if branches := local.With(pullRequestsSeen); pullRequestsAsked && others(branches) {
-			update = showBranchPicker(app, view, focusBack, branches, local.Current, true, onPick)
+			update = showBranchPicker(app, repoRoot, view, focusBack, branches, local.Current, true, onPick)
 		} else {
 			failLoading, doneLoading, _ = progress("Loading the branches...")
 		}
@@ -1574,7 +1581,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 				default:
 					doneLoading()
 					restoreStatusFunc()
-					showBranchPicker(app, view, focusBack, branches, local.Current, false, onPick)
+					showBranchPicker(app, repoRoot, view, focusBack, branches, local.Current, false, onPick)
 				}
 			})
 		}()

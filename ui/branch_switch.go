@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -140,7 +141,7 @@ func showNotice(app *tview.Application, view, focusBack tview.Primitive, text st
 // branches anew, for when the pull requests are in: loading tells whether
 // they are still awaited. The selection stays on its branch, and nothing
 // happens once the picker is closed.
-func showBranchPicker(app *tview.Application, mainView, focusBack tview.Primitive, branches []git.Branch, current string, loading bool, onPick func(git.Branch)) (update func(branches []git.Branch, loading bool)) {
+func showBranchPicker(app *tview.Application, repoRoot string, mainView, focusBack tview.Primitive, branches []git.Branch, current string, loading bool, onPick func(git.Branch)) (update func(branches []git.Branch, loading bool)) {
 	closed := false
 	closePicker := func() {
 		closed = true
@@ -193,7 +194,7 @@ func showBranchPicker(app *tview.Application, mainView, focusBack tview.Primitiv
 			onPick(shown[i])
 		}
 	})
-	// copied tells in the title of the picker what y copied
+	// copied tells in the title of the picker what y copied or o opened
 	var copied func(text string)
 	list.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		switch {
@@ -205,6 +206,23 @@ func showBranchPicker(app *tview.Application, mainView, focusBack tview.Primitiv
 				} else {
 					copied("[tomato]Failed to copy the branch name[-]")
 				}
+			}
+			return nil
+		case event.Key() == tcell.KeyRune && keyRune(event) == 'o':
+			// The pull request of the branch, or the branch, in the browser
+			if i := list.GetCurrentItem(); i >= 0 && i < len(shown) {
+				b := shown[i]
+				copied("[dimgray]Opening " + tview.Escape(b.Name) + "...[-]")
+				go func() {
+					opened, err := b.OpenInBrowser(repoRoot)
+					app.QueueUpdateDraw(func() {
+						if err != nil {
+							copied("[tomato]Failed to open: " + tview.Escape(err.Error()) + "[-]")
+							return
+						}
+						copied("[forestgreen]Opened " + tview.Escape(opened) + "[-]")
+					})
+				}()
 			}
 			return nil
 		case event.Key() == tcell.KeyEsc && filter.GetText() != "":
@@ -259,7 +277,10 @@ func showBranchPicker(app *tview.Application, mainView, focusBack tview.Primitiv
 	box.SetBorder(true).SetBorderColor(borderColor)
 	// Short, as a title too long for the box is cut at both ends: the
 	// branch checked out is in the bar at the top
+	// titleLoading is what the title last told of the loading
+	titleLoading := false
 	setTitle := func(loading bool) {
+		titleLoading = loading
 		title := "Switch branch"
 		same, issue := 0, 0
 		for _, b := range branches {
@@ -274,9 +295,24 @@ func showBranchPicker(app *tview.Application, mainView, focusBack tview.Primitiv
 		if loading {
 			title += "  [gray]updating PRs...[-]"
 		}
-		box.SetTitle(" " + title + "  (Enter:switch  y:copy name  /:filter  Esc:cancel) ")
+		box.SetTitle(" " + title + "  (Enter:switch  o:open PR  y:copy name  /:filter  Esc:cancel) ")
 	}
-	copied = func(text string) { box.SetTitle(" " + text + " ") }
+	// The message gives the title back after a while, unless another one
+	// took its place
+	told := 0
+	copied = func(text string) {
+		box.SetTitle(" " + text + " ")
+		told++
+		mine := told
+		go func() {
+			time.Sleep(3 * time.Second)
+			app.QueueUpdateDraw(func() {
+				if !closed && told == mine {
+					setTitle(titleLoading)
+				}
+			})
+		}()
+	}
 	setTitle(loading)
 	update = func(fresh []git.Branch, loading bool) {
 		if closed {

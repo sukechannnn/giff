@@ -1,8 +1,11 @@
 package git
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -37,10 +40,10 @@ func TestOrderBranches(t *testing.T) {
 	}
 
 	t.Run("follows the bases of the current branch up to the default branch", func(t *testing.T) {
-		all := orderBranches([]string{"mine", "feature-c", "develop", "feature-a"}, "feature-c", "develop", prs)
+		all := orderBranches(LocalBranches{Names: []string{"mine", "feature-c", "develop", "feature-a"}, Current: "feature-c", Default: "develop"}, prs)
 		got := others(all)
 		_ = all
-		want := []string{"feature-b", "feature-a", "develop", "mine", "other"}
+		want := []string{"feature-b", "feature-a", "develop", "other", "mine"}
 		if !reflect.DeepEqual(names(got), want) {
 			t.Fatalf("orderBranches() = %v, want %v", names(got), want)
 		}
@@ -56,10 +59,10 @@ func TestOrderBranches(t *testing.T) {
 	})
 
 	t.Run("puts the default branch first off the chain", func(t *testing.T) {
-		all := orderBranches([]string{"mine", "develop"}, "mine", "develop", prs)
+		all := orderBranches(LocalBranches{Names: []string{"mine", "develop"}, Current: "mine", Default: "develop"}, prs)
 		got := others(all)
 		_ = all
-		want := []string{"develop", "other", "feature-c", "feature-b", "feature-a"}
+		want := []string{"develop", "feature-a", "feature-b", "feature-c", "other"}
 		if !reflect.DeepEqual(names(got), want) {
 			t.Errorf("orderBranches() = %v, want %v", names(got), want)
 		}
@@ -70,7 +73,7 @@ func TestOrderBranches(t *testing.T) {
 			{Number: 1, Head: "x", Base: "y"},
 			{Number: 2, Head: "y", Base: "x"},
 		}
-		all := orderBranches([]string{"x"}, "x", "main", loop)
+		all := orderBranches(LocalBranches{Names: []string{"x"}, Current: "x", Default: "main"}, loop)
 		got := others(all)
 		_ = all
 		if want := []string{"y"}; !reflect.DeepEqual(names(got), want) {
@@ -89,7 +92,7 @@ func TestOrderBranches(t *testing.T) {
 			{Number: 6, Title: "Done", Head: "fix/22981-api", Base: "develop", State: "MERGED"},
 		}
 		locals := []string{"fix/22981-replica", "feature/20225-ingest", "other", "feature/20225-detect", "fix/22981-api", "yyy", "develop"}
-		all := orderBranches(locals, "feature/20225-detect", "develop", issuePRs)
+		all := orderBranches(LocalBranches{Names: locals, Current: "feature/20225-detect", Default: "develop"}, issuePRs)
 		got := others(all)
 		_ = all
 		// Of an issue, those with a pull request first, in the order the
@@ -122,8 +125,36 @@ func TestOrderBranches(t *testing.T) {
 		}
 	})
 
+	t.Run("lists one's own before those of others, those with a pull request first", func(t *testing.T) {
+		groupPRs := []PullRequest{
+			{Number: 9, Head: "theirs-new", Base: "main", State: "OPEN"},
+			{Number: 8, Head: "mine-new", Base: "main", State: "OPEN", Mine: true},
+			{Number: 5, Head: "mine-remote", Base: "main", State: "OPEN", Mine: true},
+			{Number: 4, Head: "theirs-old", Base: "main", State: "MERGED"},
+			{Number: 3, Head: "mine-old", Base: "main", State: "MERGED", Mine: true},
+		}
+		local := LocalBranches{
+			Names:   []string{"theirs-bare-old", "mine-bare-old", "mine-new", "now", "theirs-old", "mine-bare-new", "theirs-bare-new", "mine-old", "main"},
+			Current: "now", Default: "main",
+			Created: map[string]int64{"theirs-bare-old": 10, "theirs-bare-new": 20, "mine-bare-old": 30, "mine-bare-new": 40},
+			Mine:    map[string]bool{"mine-bare-old": true, "mine-bare-new": true, "theirs-old": true},
+		}
+		got := names(orderBranches(local, groupPRs))
+		// The pull requests by when they were opened, the oldest first; the
+		// branches without one by when they were created, the newest first.
+		// Whose a branch with a pull request is, the pull request tells.
+		want := []string{"main",
+			"mine-old", "mine-remote", "mine-new",
+			"mine-bare-new", "mine-bare-old",
+			"theirs-old", "theirs-new",
+			"theirs-bare-new", "theirs-bare-old"}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("orderBranches() = %v, want %v", got, want)
+		}
+	})
+
 	t.Run("lists the local branches without pull requests", func(t *testing.T) {
-		all := orderBranches([]string{"b", "main", "a"}, "a", "main", nil)
+		all := orderBranches(LocalBranches{Names: []string{"b", "main", "a"}, Current: "a", Default: "main"}, nil)
 		got := others(all)
 		_ = all
 		if want := []string{"main", "b"}; !reflect.DeepEqual(names(got), want) {
@@ -225,5 +256,87 @@ func TestPullRequestsOfBranches(t *testing.T) {
 	}
 	if prs := parsePullRequestsOf([]byte("not json"), 1); prs != nil {
 		t.Errorf("got %v from a broken answer", prs)
+	}
+}
+
+// A fake gh stands for the real one: it checks the branch out and then
+// fails to fast-forward it, as gh pr checkout does on a diverged branch
+func TestSwitchBranchToADivergedPullRequest(t *testing.T) {
+	repo := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, out)
+		}
+	}
+	run("init", "-b", "main")
+	run("config", "user.email", "test@example.com")
+	run("config", "user.name", "test")
+	run("commit", "--allow-empty", "-m", "first")
+	run("branch", "topic")
+
+	bin := t.TempDir()
+	fakeGH := func(script string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	pr := &PullRequest{Number: 7, Head: "topic"}
+
+	fakeGH("git checkout -q topic\necho 'fatal: Not possible to fast-forward, aborting.' >&2\nexit 1\n")
+	err := SwitchBranch(repo, Branch{Name: "topic", Local: true, PR: pr})
+	var diverged *DivergedError
+	if !errors.As(err, &diverged) {
+		t.Fatalf("SwitchBranch() error = %v, want a DivergedError", err)
+	}
+	if got := CurrentBranch(repo); got != "topic" {
+		t.Errorf("current branch = %q, want topic", got)
+	}
+
+	// Not checked out, it is a failure like any other
+	run("checkout", "-q", "main")
+	fakeGH("echo 'fatal: Not possible to fast-forward, aborting.' >&2\nexit 1\n")
+	err = SwitchBranch(repo, Branch{Name: "topic", Local: true, PR: pr})
+	if err == nil || errors.As(err, &diverged) {
+		t.Errorf("SwitchBranch() error = %v, want a plain failure", err)
+	}
+}
+
+// Whose a branch without a pull request is, Git tells by how it was created
+// and by its last commit
+func TestBranchOrigins(t *testing.T) {
+	origin, repo := t.TempDir(), t.TempDir()
+	run := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=other", "GIT_AUTHOR_EMAIL=other@example.com",
+			"GIT_COMMITTER_NAME=other", "GIT_COMMITTER_EMAIL=other@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, out)
+		}
+	}
+	run(origin, "init", "-b", "main")
+	run(origin, "commit", "--allow-empty", "-m", "first")
+	run(origin, "branch", "theirs")
+	run(repo, "clone", origin, ".")
+	run(repo, "config", "user.email", "me@example.com")
+	run(repo, "switch", "theirs")
+	run(repo, "switch", "-c", "cut", "origin/main")
+	run(repo, "switch", "-c", "feature/x")
+
+	created, mine := branchOrigins(repo)
+	want := map[string]bool{"main": false, "theirs": false, "cut": true, "feature/x": true}
+	if !reflect.DeepEqual(mine, want) {
+		t.Errorf("mine = %v, want %v", mine, want)
+	}
+	for name := range want {
+		if created[name] == 0 {
+			t.Errorf("%s: no time of creation", name)
+		}
 	}
 }
