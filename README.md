@@ -17,7 +17,7 @@ English | [日本語](./README.ja.md)
 - **Ask on the line** — `i` leaves a question or a request on a line. Claude Code, waiting with `/giff`, answers under it and changes the code when you ask for that. Reply there to go on. ([Asking Claude Code](#asking-claude-code))
 - **Follow the code** — `go` jumps from the diff to the definition of a word, and from a definition to its uses. `f` opens the whole file among those of the repository, and `Ctrl+B` there shows its blame. ([Jump to definition](./docs/definition-jump.md))
 - **From local changes to the pull request** — `pr` shows the diff of the pull request, and `ppr` that with your local changes on top, the lines not pushed yet marked. `b` lists the branches with the state of their pull requests, to switch to one.
-- **Live** — with `--watch`, the diff follows the files as you or Claude Code edit them.
+- **Live** — the diff follows the files as you or Claude Code edit them.
 
 giff is for reading: it does not stage, discard or commit.
 
@@ -57,9 +57,9 @@ $ go build -o giff
 ## Usage
 
 ```console
-$ giff            # view current changes
-$ giff --watch    # watch mode: auto-refresh on file changes
-$ giff -v         # show version
+$ giff              # view current changes, refreshed as files change
+$ giff --no-watch   # do not refresh when files change
+$ giff -v           # show version
 ```
 
 To have Claude Code answer, install its skill once with `giff comment install-skill`, and run `/giff` in Claude Code in the same repository. The pull request features (`pr`, `ppr`, `b`, `o`) use the [GitHub CLI](https://cli.github.com/) (`gh`).

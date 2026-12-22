@@ -9,7 +9,7 @@
 
 ## Build, Test, and Development Commands
 - `go build -o giff ./...` compiles the TUI binary; run from repo root to mirror release builds.
-- `go run . --watch` runs the app with auto-refresh to test the UI end-to-end.
+- `go run .` runs the app, which refreshes when files change (`--no-watch` turns that off), to test the UI end-to-end.
 - `go test ./...` runs all package tests, including UI rendering helpers.
 - `go test ./ui -run DiffView` focuses on UI-specific test suites when iterating.
 - `go fmt ./...` and `go vet ./...` keep the codebase idiomatic; run before sending changes.

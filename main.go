@@ -28,10 +28,12 @@ func main() {
 		os.Exit(comments.Run(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 
-	var autoRefresh bool
+	var watch, noWatch bool
 	var showVersion bool
-	flag.BoolVar(&autoRefresh, "watch", false, "Watch for file changes and auto-refresh")
-	flag.BoolVar(&autoRefresh, "w", false, "Watch for file changes and auto-refresh (shorthand)")
+	flag.BoolVar(&noWatch, "no-watch", false, "Do not refresh when files change")
+	// Watching is the default: these are still taken from when it was not
+	flag.BoolVar(&watch, "watch", true, "Refresh when files change (the default)")
+	flag.BoolVar(&watch, "w", true, "Refresh when files change (shorthand)")
 	flag.BoolVar(&showVersion, "v", false, "Show version")
 	flag.Parse()
 
@@ -136,7 +138,7 @@ func main() {
 		repoPath = filepath.Dir(externalFile)
 	}
 
-	initialView := ui.RootEditor(app, stagedFiles, modifiedFiles, untrackedFiles, repoPath, autoRefresh, initialFile, externalFile)
+	initialView := ui.RootEditor(app, stagedFiles, modifiedFiles, untrackedFiles, repoPath, watch && !noWatch, initialFile, externalFile)
 	app.SetRoot(initialView, true)
 
 	// Run the application only once in main

@@ -19,7 +19,7 @@ Set Theme "Catppuccin Mocha"
 Hide
 Type "R=$PWD/docs/recording T=$(mktemp -d) && $R/setup.sh $T && cd $T/giff && export GIFF_COMMENTS_DIR=$T/comments COLORTERM=truecolor" Enter
 Sleep 6s
-Type "clear && ($R/claude.sh $T/bin/giff >$T/claude.log 2>&1 & sleep 2.5; exec $R/drive.sh) & tmux -L giff-demo -f $R/tmux.conf new-session $T/bin/giff --watch" Enter
+Type "clear && ($R/claude.sh $T/bin/giff >$T/claude.log 2>&1 & sleep 2.5; exec $R/drive.sh) & tmux -L giff-demo -f $R/tmux.conf new-session $T/bin/giff" Enter
 Sleep 2.2s
 Show
 

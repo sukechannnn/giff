@@ -40,7 +40,7 @@ key "Enter" "send" 0 Enter
 caption "Claude Code, running /giff, picks it up and edits the code"
 t set -g @key ""
 sleep 6
-caption "The diff follows the files (--watch), and the answer shows under the line"
+caption "The diff follows the files, and the answer shows under the line"
 sleep 5
 
 caption "Side by side, when you like it better"

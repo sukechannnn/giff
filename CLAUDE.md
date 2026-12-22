@@ -32,11 +32,11 @@ go vet ./...
 
 ### Running the Application
 ```bash
-# Build and run
+# Build and run (refreshes when files change)
 go build -o giff && ./giff
 
-# Run with file watching (auto-refresh)
-./giff --watch
+# Run without file watching
+./giff --no-watch
 ```
 
 ## Architecture Overview
@@ -46,7 +46,7 @@ go build -o giff && ./giff
 ### Core Components
 
 1. **Main Entry Point** (`main.go`)
-   - Handles CLI flags (`--watch`)
+   - Handles CLI flags (`--no-watch`)
    - Initializes the tview application
    - Sets up signal handlers for graceful shutdown
    - Manages the application lifecycle
@@ -75,7 +75,7 @@ go build -o giff && ./giff
 
 - **Event-Driven UI**: Uses tview's event system for keyboard navigation and actions
 - **Stateful Selection**: Maintains selection state across view updates
-- **Auto-Refresh Mode**: Optional file watching for real-time updates
+- **Auto-Refresh**: File watching for real-time updates, on unless `--no-watch` is given
 
 ### Important Implementation Details
 

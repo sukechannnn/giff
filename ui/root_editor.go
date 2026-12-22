@@ -287,7 +287,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	// selected file disappeared from the (already rebuilt) fileList. It walks
 	// upward through the previous ordering to the closest file that still
 	// exists, then downward, falling back to the first file. This keeps the
-	// cursor visible (one file up) instead of vanishing on --watch refresh.
+	// cursor visible (one file up) instead of vanishing on a watch refresh.
 	nearestSurvivingSelection := func(oldList []FileEntry, oldSel int) int {
 		for i := oldSel - 1; i >= 0; i-- {
 			if i < len(oldList) && !oldList[i].IsDirectory {
@@ -2130,7 +2130,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 								currentSelection = newSelection
 							} else {
 								// Selected file's diff disappeared (e.g. edited away
-								// by an external tool under --watch). Move the cursor
+								// by an external tool while watching). Move the cursor
 								// to the nearest preceding file that still exists so
 								// the highlight stays visible.
 								currentSelection = nearestSurvivingSelection(oldList, oldSelection)
