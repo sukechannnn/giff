@@ -66,7 +66,7 @@ $ giff -v         # show version
 | `Ctrl+J` | Amend |
 | `s` | Split view |
 | `w` | Hide whitespace |
-| `/` / `?` | Grep the diffs (narrows the list to files with matching changed lines; in the file browser, files with matching lines). With no match the grep is dropped |
+| `/` / `Ctrl+G` | Grep the diffs (narrows the list to files with matching changed lines; in the file browser, files with matching lines). With no match the grep is dropped |
 | `Ctrl+F` | Filter files by name (globs, and comma separated lists) |
 | `!` | Hide files by path — the inverse of `Ctrl+F`, e.g. `generated,node_modules` |
 | `v` | Open in $EDITOR (at the current hit while a `/` grep is active) |
@@ -95,8 +95,9 @@ $ giff -v         # show version
 | `d` | Discard selected lines (unstaged changes only, cannot be undone) |
 | `A` | Stage/unstage file |
 | `/` | Search |
+| `Ctrl+G` | Grep every diff, as `/` in the file list does |
 | `n` / `N` | Next / prev match of the search, or of the word under the `]` cursor (steps into the next file while a `/` grep is active) |
-| `]` / `[` | Move a cursor word by word, on to the next / prev line at the end, highlighting every occurrence of the word, which `n` / `N` walk; `?` greps every diff for the word, as `/` in the file list does; `Esc` drops it |
+| `]` / `[` | Move a cursor word by word, on to the next / prev line at the end, highlighting every occurrence of the word, which `n` / `N` walk; `Ctrl+G` greps every diff for the word, as `/` in the file list does; `Esc` drops it |
 | `l` / `h` (on a word) | Stretch the word under the `]` cursor over the next / previous word, with what lies between, e.g. `scheduled` → `scheduled-ecs` → `scheduled-ecs-task` (outside a word, they scroll sideways) |
 | `go` | Jump to the definition of the word under the `]` cursor, found with `git grep`. From a diff, a definition in a file with changes is shown in its diff, and any other in the whole file (several candidates are listed with a preview of their code to pick from, those in the diffs before any other; on the `source` of a Terraform module, the module's files; see [the details](./docs/definition-jump.md)). On a definition, it jumps to where the word is used instead, listed after its other definitions |
 | `Ctrl+O` / `Ctrl+I` | Back to where `go` was pressed, and forward again, as in Vim (`Ctrl+I` only in a terminal that tells it from `Tab`, such as Ghostty or kitty) |
@@ -109,7 +110,7 @@ $ giff -v         # show version
 | `y` | Yank lines, without the indentation they share (the word while `]` / `[` is on one) |
 | `Y` | Copy file path |
 | `f` | Show the whole file at the cursor (`f` again returns to the diff) |
-| `L` | Copy `path:line` of the line under the cursor (`path:start-end` of the lines selected with `V`) |
+| `L` / `Ctrl+L` | Copy `path:line` of the line under the cursor (`path:start-end` of the lines selected with `V`) |
 | `pr` | PR diff |
 | `ppr` | PR + local diff — the pull request diff and the local changes as one, from where the branch forked off its base up to the working tree; the lines not pushed yet are marked `┃`, and it follows the files as they change |
 | `b` | Switch branches |

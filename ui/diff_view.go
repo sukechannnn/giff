@@ -98,7 +98,7 @@ type DiffViewContext struct {
 	switchBranch           func()          // if non-nil, 'b' lists the branches to switch to
 	toggleBlame            func()          // if non-nil, Ctrl+B shows or hides the blame of the file browser
 	filterFiles            func()          // if non-nil, Ctrl+F filters the file list by name from the diff pane
-	grepDiffs              func(string)    // if non-nil, '?' on the word cursor greps the file list for its word, as '/' there does
+	grepDiffs              func(string)    // if non-nil, Ctrl+G greps every diff as '/' in the file list does: for the word of the word cursor, or "" for one to type
 	restoreStatus          func()          // if non-nil, restores this view's status instead of the main view's
 	resizeFileList         func(delta int) // resize file list width
 
@@ -399,8 +399,8 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 				yankWord(ctx)
 				return nil
 			}
-			// '?' greps every diff for the word, as '/' in the file list does
-			if event.Key() == tcell.KeyRune && keyRune(event) == '?' {
+			// Ctrl+G greps every diff for the word, as '/' in the file list does
+			if event.Key() == tcell.KeyCtrlG {
 				if ctx.grepDiffs == nil {
 					return nil
 				}
@@ -485,6 +485,21 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 			*ctx.selectEnd = -1
 			focusFileList(ctx)
 			ctx.filterFiles()
+			return nil
+		case tcell.KeyCtrlG:
+			// Grep every diff: typed into the file list, as '/' there
+			if ctx.grepDiffs == nil {
+				return nil
+			}
+			*ctx.isSelecting = false
+			*ctx.selectStart = -1
+			*ctx.selectEnd = -1
+			focusFileList(ctx)
+			ctx.grepDiffs("")
+			return nil
+		case tcell.KeyCtrlL:
+			// Ctrl+L: copy the path and line, as Shift+L
+			copyLineReference(ctx)
 			return nil
 		case tcell.KeyCtrlB:
 			// Ctrl+B: the blame, in the file browser
@@ -814,51 +829,8 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 				}
 				return nil
 			case 'L':
-				// Shift+L: copy file/path:XX of the cursor's line, or
-				// file/path:XX-YY of the lines selected
-				if *ctx.currentFile == "" {
-					return nil
-				}
-				start, end := *ctx.cursorY, *ctx.cursorY
-				if *ctx.isSelecting {
-					start, end = *ctx.selectStart, *ctx.selectEnd
-				}
-				if start > end {
-					start, end = end, start
-				}
-
-				var startLine, endLine int
-				if inFileView(ctx) {
-					// File viewer mode: line number = index + 1
-					startLine = start + 1
-					endLine = end + 1
-				} else {
-					startLine, endLine = diffRowsFileLineRange(ctx, start, end)
-				}
-
-				// A row with no line of the file, such as a fold, gives the
-				// path alone
-				ref := *ctx.currentFile
-				if startLine > 0 && startLine == endLine {
-					ref = fmt.Sprintf("%s:%d", *ctx.currentFile, startLine)
-				} else if startLine > 0 {
-					ref = fmt.Sprintf("%s:%d-%d", *ctx.currentFile, startLine, endLine)
-				}
-				if err := commands.CopyToClipboard(ref); err == nil {
-					ctx.updateGlobalStatus("Copied "+tview.Escape(ref), "forestgreen")
-				} else {
-					ctx.updateGlobalStatus("Failed to copy reference", "tomato")
-				}
-
-				if *ctx.isSelecting {
-					// Deselect
-					*ctx.isSelecting = false
-					*ctx.selectStart = -1
-					*ctx.selectEnd = -1
-					if ctx.viewUpdater != nil {
-						ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
-					}
-				}
+				// Shift+L, as Ctrl+L
+				copyLineReference(ctx)
 				return nil
 			case '/':
 				// Start search mode
@@ -1546,6 +1518,54 @@ func redrawWithoutCursor(ctx *DiffViewContext) {
 func inFileView(ctx *DiffViewContext) bool {
 	_, ok := ctx.viewUpdater.(*FileViewUpdater)
 	return ok
+}
+
+// copyLineReference copies file/path:XX of the cursor's line, or
+// file/path:XX-YY of the lines selected, which it deselects
+func copyLineReference(ctx *DiffViewContext) {
+	if *ctx.currentFile == "" {
+		return
+	}
+	start, end := *ctx.cursorY, *ctx.cursorY
+	if *ctx.isSelecting {
+		start, end = *ctx.selectStart, *ctx.selectEnd
+	}
+	if start > end {
+		start, end = end, start
+	}
+
+	var startLine, endLine int
+	if inFileView(ctx) {
+		// File viewer mode: line number = index + 1
+		startLine = start + 1
+		endLine = end + 1
+	} else {
+		startLine, endLine = diffRowsFileLineRange(ctx, start, end)
+	}
+
+	// A row with no line of the file, such as a fold, gives the
+	// path alone
+	ref := *ctx.currentFile
+	if startLine > 0 && startLine == endLine {
+		ref = fmt.Sprintf("%s:%d", *ctx.currentFile, startLine)
+	} else if startLine > 0 {
+		ref = fmt.Sprintf("%s:%d-%d", *ctx.currentFile, startLine, endLine)
+	}
+	if err := commands.CopyToClipboard(ref); err == nil {
+		ctx.updateGlobalStatus("Copied "+tview.Escape(ref), "forestgreen")
+	} else {
+		ctx.updateGlobalStatus("Failed to copy reference", "tomato")
+	}
+
+	if *ctx.isSelecting {
+		// Deselect
+		*ctx.isSelecting = false
+		*ctx.selectStart = -1
+		*ctx.selectEnd = -1
+		if ctx.viewUpdater != nil {
+			ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
+		}
+	}
 }
 
 // diffOnlyKey reports whether event is a key that works on a diff: staging,

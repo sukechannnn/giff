@@ -861,12 +861,17 @@ func clearDiffGrep(ctx *FileListKeyContext) {
 	}
 }
 
-// grepDiffsFor greps for query as typing it after '/' in the file list does
+// grepDiffsFor greps for query as typing it after '/' in the file list does,
+// or with no query opens the input to type one
 func grepDiffsFor(ctx *FileListKeyContext, query string) {
 	if ctx.runDiffGrep == nil {
 		if ctx.updateGlobalStatus != nil {
 			ctx.updateGlobalStatus("There is no grep of the diffs here", "tomato")
 		}
+		return
+	}
+	if query == "" {
+		startFilterInput(ctx, filterInputDiffGrep)
 		return
 	}
 	*ctx.isFilterMode = false
@@ -1299,6 +1304,14 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 				}
 			}
 			return nil
+		case tcell.KeyCtrlG:
+			// As '/': greps the diffs, or in the file browser its files
+			if ctx.runDiffGrep == nil {
+				startFilterInput(ctx, filterInputFileName)
+			} else {
+				startFilterInput(ctx, filterInputDiffGrep)
+			}
+			return nil
 		case tcell.KeyCtrlF:
 			// Ctrl+F filters by file name; '/' greps the diff contents.
 			startFilterInput(ctx, filterInputFileName)
@@ -1494,7 +1507,7 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 					}
 				}
 				return nil
-			case '/', '?':
+			case '/':
 				// Grep the diffs: the pending ones, or those of the commit or
 				// pull request being viewed. The file browser greps its files.
 				kind := filterInputDiffGrep
