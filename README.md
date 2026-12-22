@@ -66,6 +66,7 @@ $ giff -v         # show version
 | `Ctrl+J` | Amend |
 | `s` | Split view |
 | `w` | Hide whitespace |
+| `W` | Wrap the lines that run off the right edge of the diff (again to turn it off) |
 | `/` / `Ctrl+G` | Grep the diffs (narrows the list to files with matching changed lines; in the file browser, files with matching lines). With no match the grep is dropped |
 | `Ctrl+F` | Filter files by name (globs, and comma separated lists) |
 | `!` | Hide files by path — the inverse of `Ctrl+F`, e.g. `generated,node_modules` |
@@ -107,6 +108,7 @@ $ giff -v         # show version
 | `e` | Toggle fold |
 | `s` | Split view |
 | `w` | Hide whitespace |
+| `W` | Wrap the lines that run off the right edge of the diff (again to turn it off) |
 | `y` | Yank lines, without the indentation they share (the word while `]` / `[` is on one) |
 | `Y` | Copy file path |
 | `f` | Show the whole file at the cursor (`f` again or `Esc` returns to the diff) |

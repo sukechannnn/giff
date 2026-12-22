@@ -258,7 +258,7 @@ func showCommentInput(ctx *DiffViewContext, title string, row int, save func(str
 			x, y, width, height = bx, ay, ax+aw-bx, ah
 		}
 		offset, _ := view.GetScrollOffset()
-		top := y + row + 1 - offset
+		top := y + paneLineOfRow(view, row+1) - offset
 		rows := min(commentInputHeight, y+height-top)
 		return x + 2, top, max(width-2, 10), max(rows, 3)
 	}}

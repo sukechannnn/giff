@@ -254,6 +254,10 @@ func scrollBottomRow(view *tview.TextView, topRow int) int {
 
 // scrollDiffView scrolls the diff view by the specified direction and handles cursor following
 func scrollDiffView(ctx *DiffViewContext, direction int) {
+	if wrapsLines(ctx.diffView) {
+		scrollWrappedPane(ctx, direction)
+		return
+	}
 	if *ctx.isSplitView {
 		currentRow, _ := ctx.beforeView.GetScrollOffset()
 		maxLines := viewRowCount(ctx)
@@ -684,8 +688,15 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 			case 'k':
 				moveCursorUp(ctx)
 				return nil
+			case 'W':
+				// Shift+W: wrap the lines that run off the right edge
+				toggleWrapLines(ctx)
+				return nil
 			case 'h':
 				// Scroll left
+				if wrapsLines(ctx.diffView) {
+					return nil
+				}
 				if *ctx.isSplitView {
 					_, col := ctx.beforeView.GetScrollOffset()
 					if col > 0 {
@@ -1682,6 +1693,10 @@ func performSearch(ctx *DiffViewContext) {
 // scrollDiffPaneSideways scrolls the diff pane by columns, to the right or,
 // below zero, to the left
 func scrollDiffPaneSideways(ctx *DiffViewContext, columns int) {
+	// Wrapped, there is nothing off the right edge
+	if wrapsLines(ctx.diffView) {
+		return
+	}
 	if *ctx.isSplitView {
 		row, col := ctx.beforeView.GetScrollOffset()
 		ctx.beforeView.ScrollTo(row, max(col+columns, 0))

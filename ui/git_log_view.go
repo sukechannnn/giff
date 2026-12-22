@@ -421,7 +421,7 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 	statusView.SetBorderColor(borderColor)
 	statusView.SetBackgroundColor(util.BackgroundColor.ToTcellColor())
 
-	commitStatusMessage := "j/k:move  /,C-g:grep  !:exclude  e:fold  s:split  w:ws  V:select  c/v:editor  C-y:copy  t:terminal  Esc:back  q:quit"
+	commitStatusMessage := "j/k:move  /,C-g:grep  !:exclude  e:fold  s:split  w:ws  W:wrap  V:select  c/v:editor  C-y:copy  t:terminal  Esc:back  q:quit"
 	if reload != nil {
 		commitStatusMessage = strings.Replace(commitStatusMessage, "  Esc:back", "  r:reload  Esc:back", 1)
 	}

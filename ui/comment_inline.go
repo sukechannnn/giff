@@ -52,6 +52,7 @@ func unregisterCommentViews(ctx *DiffViewContext) {
 	for view, c := range commentHosts {
 		if c == ctx {
 			delete(commentHosts, view)
+			delete(paneLayouts, view)
 		}
 	}
 }
@@ -253,7 +254,7 @@ func decorateComments(view *tview.TextView, cursorY int) {
 	}
 	rows := commentRows(ctx)
 	localAfter, localBefore := localRows(ctx)
-	if len(rows) == 0 && ctx.commentEditing == nil && len(localAfter) == 0 && len(localBefore) == 0 {
+	if len(rows) == 0 && ctx.commentEditing == nil && len(localAfter) == 0 && len(localBefore) == 0 && !wrapLines {
 		return
 	}
 
@@ -302,6 +303,12 @@ func decorateComments(view *tview.TextView, cursorY int) {
 			}
 			texts[i] = append(texts[i][:under+1], append(lines, texts[i][under+1:]...)...)
 		}
+	}
+
+	// Wrapped, a row takes the lines it needs, and the scroll goes by them
+	if wrapLines {
+		wrapPanes(views, texts, cursorY, under, len(block))
+		return
 	}
 
 	for i, v := range views {

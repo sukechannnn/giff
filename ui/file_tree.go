@@ -1456,6 +1456,12 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 				row, col := ctx.fileListView.GetScrollOffset()
 				ctx.fileListView.ScrollTo(row, col+4)
 				return nil
+			case 'W':
+				// Shift+W: wrap the lines that run off the right edge
+				if ctx.diffViewContext != nil {
+					toggleWrapLines(ctx.diffViewContext)
+				}
+				return nil
 			case 's':
 				// Toggle split view
 				*ctx.isSplitView = !*ctx.isSplitView

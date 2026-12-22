@@ -175,6 +175,7 @@ func updateDiffViewWithSelection(diffView *tview.TextView, diffText string, curs
 func renderUnifiedView(diffView *tview.TextView, diffText string, cursorY int, selectStart int, selectEnd int, isSelecting bool, foldState *FoldState, filePath, repoRoot string, searchQuery string) {
 	// The comments show on the pane once it is drawn
 	defer decorateComments(diffView, cursorY)
+	syncWrap(diffView)
 	diffView.Clear()
 
 	content := getCachedUnifiedContent(diffText, foldState, filePath, repoRoot)
@@ -217,6 +218,12 @@ func renderUnifiedView(diffView *tview.TextView, diffText string, cursorY int, s
 		} else {
 			diffView.Write([]byte("[dimgray]" + line.LineNumber + "[-]" + lineContent + "\n"))
 		}
+	}
+
+	// Wrapped, a row is not a line of the view: the scroll follows the
+	// cursor once the rows are wrapped
+	if wrapsLines(diffView) {
+		return
 	}
 
 	// Adjust scroll position (keep cursor visible)
@@ -293,6 +300,7 @@ func updateSplitViewWithCursor(beforeView, afterView *tview.TextView, diffText s
 func renderSplitView(beforeView, afterView *tview.TextView, diffText string, cursorY int, selectStart int, selectEnd int, isSelecting bool, foldState *FoldState, filePath, repoRoot string, searchQuery string) {
 	// The comments show on the pane once it is drawn
 	defer decorateComments(afterView, cursorY)
+	syncWrap(afterView)
 	beforeView.Clear()
 	afterView.Clear()
 
@@ -312,6 +320,11 @@ func renderSplitView(beforeView, afterView *tview.TextView, diffText string, cur
 	// Update display
 	writeSplitSide(beforeView, beforeLines, beforeLineNums, content.Rows, cursorIndex, selectStart, selectEnd, isSelecting, searchQuery)
 	writeSplitSide(afterView, afterLines, afterLineNums, content.Rows, cursorIndex, selectStart, selectEnd, isSelecting, searchQuery)
+
+	// Wrapped, the scroll follows the cursor once the rows are wrapped
+	if wrapsLines(afterView) {
+		return
+	}
 
 	// Synchronize scroll position
 	if cursorIndex >= 0 {
@@ -503,6 +516,7 @@ func renderFileView(diffView *tview.TextView, content string, cursorY int, selec
 func renderFileViewWithGutter(diffView *tview.TextView, content string, cursorY int, selectStart int, selectEnd int, isSelecting bool, filePath string, searchQuery string, gutter []string) {
 	// The comments show on the pane once it is drawn
 	defer decorateComments(diffView, cursorY)
+	syncWrap(diffView)
 	diffView.Clear()
 
 	if content == "" {
@@ -572,7 +586,7 @@ func renderFileViewWithGutter(diffView *tview.TextView, content string, cursorY 
 	}
 
 	// Scroll to keep cursor visible
-	if cursorY >= 0 {
+	if cursorY >= 0 && !wrapsLines(diffView) {
 		_, _, _, height := diffView.GetInnerRect()
 		currentRow, _ := diffView.GetScrollOffset()
 		if cursorY >= currentRow+height-1 {
