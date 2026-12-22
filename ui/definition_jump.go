@@ -52,6 +52,7 @@ func jumpToDefinition(ctx *DiffViewContext) {
 		return
 	}
 	defs = sameLanguageDefinitions(defs, *ctx.currentFile)
+	allDefs := defs
 	if len(defs) == 0 {
 		ctx.updateGlobalStatus("No definition of "+tview.Escape(word)+" found", "tomato")
 		return
@@ -76,7 +77,8 @@ func jumpToDefinition(ctx *DiffViewContext) {
 	}
 	sortDefinitions(defs, *ctx.currentFile)
 
-	// On a definition already, the others are what is wanted
+	// On a definition already, the others and what uses it are what is
+	// wanted
 	here := -1
 	cursorLine := *ctx.cursorY + 1
 	if !inFileView(ctx) {
@@ -92,13 +94,68 @@ func jumpToDefinition(ctx *DiffViewContext) {
 		}
 	}
 	switch {
-	case len(defs) == 1 && here == 0:
-		ctx.updateGlobalStatus("This is the only definition of "+tview.Escape(word)+" found", "tomato")
+	case here >= 0:
+		others := append(append([]git.Location{}, defs[here+1:]...), defs[:here]...)
+		jumpToUses(ctx, word, others, allDefs)
 	case len(defs) == 1:
 		showDefinition(ctx, defs[0], word)
 	default:
 		title := fmt.Sprintf(" %d definitions of %s  (j/k:select  Enter:open  Esc:cancel) ", len(defs), tview.Escape(word))
 		showDefinitionPicker(ctx, defs, title, word, (here+1)%len(defs), func(d git.Location) {
+			showDefinition(ctx, d, word)
+		})
+	}
+}
+
+// jumpToUses shows, from a definition of word, where it is used: the lines
+// the word is on that are not among allDefs, its definitions. With others,
+// the other definitions, before them, a picker lists them all with a preview
+// of the code, the uses the diffs show first, and the one picked is shown.
+func jumpToUses(ctx *DiffViewContext, word string, others, allDefs []git.Location) {
+	found, err := git.FindUses(ctx.repoRoot, word)
+	if err != nil {
+		ctx.updateGlobalStatus("Failed to search for the uses: "+err.Error(), "tomato")
+		return
+	}
+	type place struct {
+		path string
+		line int
+	}
+	defined := map[place]bool{}
+	for _, d := range allDefs {
+		defined[place{d.Path, d.Line}] = true
+	}
+	var uses []git.Location
+	for _, u := range sameLanguageDefinitions(found, *ctx.currentFile) {
+		if !defined[place{u.Path, u.Line}] {
+			uses = append(uses, u)
+		}
+	}
+	sortDefinitions(uses, *ctx.currentFile)
+	if !inFileView(ctx) && ctx.diffHasFile != nil {
+		sort.SliceStable(uses, func(i, j int) bool {
+			return ctx.diffHasFile(uses[i].Path) && !ctx.diffHasFile(uses[j].Path)
+		})
+	}
+
+	all := append(others, uses...)
+	switch len(all) {
+	case 0:
+		ctx.updateGlobalStatus("No use of "+tview.Escape(word)+" found, and this is its only definition", "tomato")
+	case 1:
+		showDefinition(ctx, all[0], word)
+	default:
+		what := fmt.Sprintf("%d uses", len(uses))
+		if len(uses) == 1 {
+			what = "1 use"
+		}
+		if len(others) == 1 {
+			what = "1 other definition and " + what
+		} else if len(others) > 1 {
+			what = fmt.Sprintf("%d other definitions and %s", len(others), what)
+		}
+		title := fmt.Sprintf(" %s of %s  (j/k:select  Enter:open  Esc:cancel) ", what, tview.Escape(word))
+		showDefinitionPicker(ctx, all, title, word, 0, func(d git.Location) {
 			showDefinition(ctx, d, word)
 		})
 	}

@@ -307,6 +307,32 @@ func alternation(patterns []string) *regexp.Regexp {
 // files alike, and the patterns of the language of each file keep the ones
 // that define it.
 func FindDefinitions(repoRoot, name string) ([]Location, error) {
+	output, err := grepWord(repoRoot, name)
+	if err != nil {
+		return nil, err
+	}
+	return parseDefinitions(output, name), nil
+}
+
+// FindUses returns the lines of the working tree the word name is on,
+// tracked and untracked files alike: its definitions and what calls them
+func FindUses(repoRoot, name string) ([]Location, error) {
+	output, err := grepWord(repoRoot, name)
+	if err != nil {
+		return nil, err
+	}
+	var locations []Location
+	for _, line := range bytes.Split(output, []byte("\n")) {
+		if l, ok := parseGrepLine(line); ok {
+			locations = append(locations, l)
+		}
+	}
+	return locations, nil
+}
+
+// grepWord returns the output of git grep -z -n for the word name, whose
+// lines read "path\x00line\x00text"
+func grepWord(repoRoot, name string) ([]byte, error) {
 	if name == "" {
 		return nil, nil
 	}
@@ -320,7 +346,20 @@ func FindDefinitions(repoRoot, name string) ([]Location, error) {
 		}
 		return nil, err
 	}
-	return parseDefinitions(output, name), nil
+	return output, nil
+}
+
+// parseGrepLine reads a line of git grep -z -n output
+func parseGrepLine(line []byte) (Location, bool) {
+	fields := bytes.SplitN(line, []byte{0}, 3)
+	if len(fields) != 3 {
+		return Location{}, false
+	}
+	n, err := strconv.Atoi(string(fields[1]))
+	if err != nil {
+		return Location{}, false
+	}
+	return Location{Path: string(fields[0]), Line: n, Text: string(fields[2])}, true
 }
 
 // parseDefinitions picks the lines defining name out of git grep -z -n

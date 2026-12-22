@@ -246,3 +246,32 @@ func TestFindDefinitions(t *testing.T) {
 		t.Errorf("FindDefinitions(missing) = %+v, %v; want nothing", got, err)
 	}
 }
+
+func TestFindUsesHasTheDefinitionAndItsCallers(t *testing.T) {
+	repo := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, out)
+		}
+	}
+	run("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(repo, "a.go"), []byte("package a\n\nfunc greet() {}\n\nfunc main() {\n\tgreet()\n\tgreeting()\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	uses, err := FindUses(repo, "greet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []int
+	for _, u := range uses {
+		lines = append(lines, u.Line)
+	}
+	// greeting is another word
+	if !reflect.DeepEqual(lines, []int{3, 6}) {
+		t.Errorf("FindUses() lines = %v, want [3 6]", lines)
+	}
+}
