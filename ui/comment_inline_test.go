@@ -29,12 +29,12 @@ func TestCommentBlockFitsItsWidth(t *testing.T) {
 		}
 	}
 	all := strings.Join(block, "\n")
-	// The first answer in full; the reply after it only in the chat
-	if !strings.Contains(block[0], "answered") || strings.Count(all, "Q.") != 1 || strings.Count(all, "A.") != 1 || !strings.Contains(all, "揃えるなら全部英語に。") {
-		t.Errorf("commentBlock() = %q, want the question and the whole first answer", block)
+	// The whole exchange, in order
+	if !strings.Contains(block[0], "answered") || strings.Count(all, "Q.") != 2 || strings.Count(all, "A.") != 1 || !strings.Contains(all, "揃えるなら全部英語に。") {
+		t.Errorf("commentBlock() = %q, want the questions and the whole answer", block)
 	}
-	if strings.Contains(all, "全部英語にして") || !strings.Contains(all, "1 more message") || !strings.Contains(all, "I:chat") {
-		t.Errorf("commentBlock() = %q, want the reply left to the chat, and the key to open it", block)
+	if !strings.Contains(all, "全部英語にして") || !strings.Contains(all, "i:reply") || strings.Index(all, "揃えるなら") > strings.Index(all, "全部英語にして") {
+		t.Errorf("commentBlock() = %q, want the reply after the answer, and the key to reply", block)
 	}
 }
 
@@ -120,7 +120,8 @@ func TestDecorateCommentsInTheFileView(t *testing.T) {
 		t.Errorf("lines = %q, want the comment closed until i", lines)
 	}
 	ctx.viewUpdater = &FileViewUpdater{diffView: view, filePath: &path, searchQuery: &query}
-	toggleCommentAtCursor(ctx)
+	ctx.commentOpen, ctx.commentOpenRow = true, 1
+	redrawDiffPane(ctx)
 	lines = plain()
 	if !strings.Contains(lines[3], "why?") || !strings.Contains(lines[len(lines)-2], "three") {
 		t.Errorf("lines = %q, want the comment between lines 2 and 3", lines)
@@ -135,12 +136,16 @@ func TestDecorateCommentsInTheFileView(t *testing.T) {
 		t.Errorf("lines = %q, want the comment closed once the cursor left it", lines)
 	}
 
-	// i again closes it
-	toggleCommentAtCursor(ctx)
-	toggleCommentAtCursor(ctx)
-	if lines = plain(); strings.Contains(strings.Join(lines, "\n"), "why?") {
-		t.Errorf("lines = %q, want the comment closed by i i", lines)
+	// A reply goes under the comment, which shows above it
+	cursorY = 1
+	ctx.commentEditing = &commentEditing{row: 1, height: 4, reply: true}
+	ctx.viewUpdater.UpdateWithCursor(content, 1)
+	lines = plain()
+	skip := ctx.commentEditing.skip
+	if skip < 3 || !strings.Contains(strings.Join(lines[2:2+skip], "\n"), "why?") || strings.TrimSpace(lines[2+skip]) != "" || !strings.Contains(lines[2+skip+4], "three") {
+		t.Errorf("lines = %q (skip %d), want the comment, then 4 blank rows under line 2", lines, skip)
 	}
+	ctx.commentEditing = nil
 
 	// Writing a comment under line 1 makes room under it
 	ctx.commentEditing = &commentEditing{row: 0, height: 4}
@@ -151,19 +156,27 @@ func TestDecorateCommentsInTheFileView(t *testing.T) {
 	}
 }
 
-// Added to before the answer: the comment and the first answer still show,
-// what was added is left to the chat
-func TestCommentBlockWithAFollowUpBeforeTheAnswer(t *testing.T) {
+// A long exchange: the comment and the latest messages show, the ones
+// between are left to the chat
+func TestCommentBlockOfALongExchange(t *testing.T) {
 	cs := []comments.Comment{{
 		Status: comments.StatusPending,
 		Thread: []comments.Message{
 			{From: comments.FromYou, Text: "why?"},
-			{From: comments.FromYou, Text: "and how?"},
 			{From: comments.FromClaude, Text: "because"},
+			{From: comments.FromYou, Text: "and how?"},
+			{From: comments.FromClaude, Text: "like this"},
+			{From: comments.FromYou, Text: "thanks"},
+			{From: comments.FromClaude, Text: "you are welcome"},
 		},
 	}}
 	all := strings.Join(commentBlock(cs, 60), "\n")
-	if !strings.Contains(all, "why?") || !strings.Contains(all, "because") || strings.Contains(all, "and how?") || !strings.Contains(all, "1 more message") {
-		t.Errorf("commentBlock() = %q, want the comment, the first answer and 1 more message", all)
+	for _, want := range []string{"why?", "2 earlier messages", "like this", "thanks", "you are welcome"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("commentBlock() = %q, want %q in it", all, want)
+		}
+	}
+	if strings.Contains(all, "because") || strings.Contains(all, "and how?") {
+		t.Errorf("commentBlock() = %q, want the messages between left to the chat", all)
 	}
 }

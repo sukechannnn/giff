@@ -23,7 +23,7 @@ var preferUnstagedSection bool = false
 // globalStatusView defined globally
 var globalStatusView *tview.TextView
 var fileListKeyMessage = "a:stage  A:stage file  d:discard  C-a:stage all  u:undo  C-r:redo  C-k:commit  C-j:amend  Tab:file  gg/G:top/end  H/L:dir  s:split  w:ws  W:wrap  /,C-g:grep  !:hide  C-f:filter  v:editor  c:code  C-l:log  pr:PR diff  ppr:PR + local  b:branch  o:open PR  I:comments  t:terminal  Y:copy  C-e/C-y:scroll  Enter:switch  q:quit"
-var diffViewKeyMessage = "a:stage lines  d:discard lines  A:stage file  u:undo  C-r:redo  V:select  g/G:top/end  /:search  C-g:grep all  ]/[:word  go:definition  C-o/C-i:back/forward  i:ask Claude/open comment  I:chat/comments  e:fold  s:split  w:ws  W:wrap  y:yank  Y:copy path  L,C-l:copy path:line  f:whole file  pr:PR diff  ppr:PR + local  b:branch  o:open PR  C-f:filter  C-e/C-y:scroll  Esc:back  q:quit"
+var diffViewKeyMessage = "a:stage lines  d:discard lines  A:stage file  u:undo  C-r:redo  V:select  g/G:top/end  /:search  C-g:grep all  ]/[:word  go:definition  C-o/C-i:back/forward  i:ask Claude/reply  I:chat/comments  e:fold  s:split  w:ws  W:wrap  y:yank  Y:copy path  L,C-l:copy path:line  f:whole file  pr:PR diff  ppr:PR + local  b:branch  o:open PR  C-f:filter  C-e/C-y:scroll  Esc:back  q:quit"
 
 // restoreStatusFunc is called to restore the default status message (set by SetupRootEditor)
 var restoreStatusFunc func()

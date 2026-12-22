@@ -113,9 +113,9 @@ func commentCode(ctx *DiffViewContext, start, end int) string {
 // selected, for a question or a request on them, and keeps it for Claude
 // Code to answer with `giff comment`
 func addComment(ctx *DiffViewContext) {
-	// On a line with a comment, i opens it under the line, or closes it
-	if !*ctx.isSelecting && len(commentRows(ctx)[*ctx.cursorY]) > 0 {
-		toggleCommentAtCursor(ctx)
+	// On a line with a comment, i opens it under the line to reply to it
+	if cs := commentRows(ctx)[*ctx.cursorY]; !*ctx.isSelecting && len(cs) > 0 {
+		replyToComment(ctx, cs[len(cs)-1])
 		return
 	}
 	target, ok := commentTarget(ctx)
@@ -128,7 +128,8 @@ func addComment(ctx *DiffViewContext) {
 		row = max(*ctx.selectStart, *ctx.selectEnd)
 	}
 	title := fmt.Sprintf(" Comment on %s  (Enter:save  Shift+Enter:newline  Esc:cancel) ", tview.Escape(target.Location()))
-	showCommentInput(ctx, title, row, func(question string) {
+	input := commentInput{title: title, placeholder: "Ask Claude Code about these lines, or ask it to change them", row: row}
+	showCommentInput(ctx, input, func(question string) {
 		target.Question = question
 		saved, err := comments.Add(ctx.repoRoot, target)
 		if err != nil {
@@ -147,6 +148,42 @@ func addComment(ctx *DiffViewContext) {
 			}
 		}
 		ctx.updateGlobalStatus("Comment left on "+tview.Escape(saved.Location())+" for /giff in Claude Code  I:comments", "forestgreen")
+	}, nil)
+}
+
+// replyToComment opens the exchange of c under the cursor's line, with a
+// text area under it to go on with it, as the chat (I) does: Enter sends
+// the reply, and the exchange stays open for the answer to show in. Esc
+// closes both, and keeps what was written for the next time.
+func replyToComment(ctx *DiffViewContext, c comments.Comment) {
+	row := *ctx.cursorY
+	ctx.commentOpen, ctx.commentOpenRow = true, row
+	placeholder := "Go on with Claude Code about these lines"
+	if c.Status != comments.StatusAnswered {
+		placeholder = "Add to what you asked: Claude Code has not answered yet"
+	}
+	input := commentInput{
+		title:       " Reply  (Enter:send  Shift+Enter:newline  Esc:close) ",
+		placeholder: placeholder,
+		row:         row,
+		reply:       true,
+		draft:       commentChatDrafts[c.ID],
+	}
+	showCommentInput(ctx, input, func(text string) {
+		if err := comments.Reply(ctx.repoRoot, c.ID, text); err != nil {
+			commentChatDrafts[c.ID] = text
+			ctx.updateGlobalStatus("Failed to send the reply: "+err.Error(), "tomato")
+			return
+		}
+		delete(commentChatDrafts, c.ID)
+		ctx.updateGlobalStatus("Replied on "+tview.Escape(c.Location())+": the answer shows here  i:reply  I:chat", "forestgreen")
+	}, func(draft string) {
+		if strings.TrimSpace(draft) != "" {
+			commentChatDrafts[c.ID] = draft
+		} else {
+			delete(commentChatDrafts, c.ID)
+		}
+		ctx.commentOpen = false
 	})
 }
 
@@ -201,14 +238,27 @@ func redrawDiffPane(ctx *DiffViewContext) {
 	}
 }
 
-// showCommentInput opens a text area under row of the diff pane, as GitHub
-// does under the lines of a review comment, and calls save with its text on
-// Enter
-func showCommentInput(ctx *DiffViewContext, title string, row int, save func(string)) {
+// commentInput is what the text area of a comment is: its title and
+// placeholder, the row it goes under, whether it replies to the comments on
+// that row, shown above it, and the text it opens with
+type commentInput struct {
+	title       string
+	placeholder string
+	row         int
+	reply       bool
+	draft       string
+}
+
+// showCommentInput opens a text area under the row of the diff pane, as
+// GitHub does under the lines of a review comment, and calls save with its
+// text on Enter, and cancel, when not nil, with it on Esc
+func showCommentInput(ctx *DiffViewContext, c commentInput, save, cancel func(string)) {
 	focus := ctx.app.GetFocus()
 	background := util.ModalBackgroundColor.ToTcellColor()
+	row, title := c.row, c.title
 
-	input := tview.NewTextArea().SetPlaceholder("Ask Claude Code about these lines, or ask it to change them")
+	input := tview.NewTextArea().SetPlaceholder(c.placeholder)
+	input.SetText(c.draft, true)
 	pasteAtOnce(ctx.app, input)
 	input.SetTextStyle(tcell.StyleDefault.Foreground(util.MainTextColor.ToTcellColor()).Background(background))
 	input.SetPlaceholderStyle(tcell.StyleDefault.Foreground(util.PlaceholderColor.ToTcellColor()).Background(background))
@@ -218,7 +268,7 @@ func showCommentInput(ctx *DiffViewContext, title string, row int, save func(str
 	input.SetBorder(true).SetBorderColor(gold).SetTitleColor(gold).SetTitle(title).SetTitleAlign(tview.AlignLeft)
 
 	// Room under the lines, which the text area lies over
-	editing := &commentEditing{row: row, height: commentInputHeight}
+	editing := &commentEditing{row: row, height: commentInputHeight, reply: c.reply}
 	ctx.commentEditing = editing
 	redrawDiffPane(ctx)
 	closeInput := func() {
@@ -229,6 +279,9 @@ func showCommentInput(ctx *DiffViewContext, title string, row int, save func(str
 		switch {
 		case event.Key() == tcell.KeyEsc:
 			closeInput()
+			if cancel != nil {
+				cancel(input.GetText())
+			}
 			redrawDiffPane(ctx)
 			return nil
 		case isNewlineKey(event):
@@ -258,7 +311,7 @@ func showCommentInput(ctx *DiffViewContext, title string, row int, save func(str
 			x, y, width, height = bx, ay, ax+aw-bx, ah
 		}
 		offset, _ := view.GetScrollOffset()
-		top := y + paneLineOfRow(view, row+1) - offset
+		top := y + paneLineOfRow(view, row+1+editing.skip) - offset
 		rows := min(commentInputHeight, y+height-top)
 		return x + 2, top, max(width-2, 10), max(rows, 3)
 	}}

@@ -21,10 +21,13 @@ import (
 // in, never shift.
 
 // commentEditing is the comment being written: the text area lies over the
-// height blank rows after row
+// height blank rows after row. A reply comes under the comments it goes on
+// with, skip rows of them.
 type commentEditing struct {
 	row    int
 	height int
+	reply  bool
+	skip   int
 }
 
 // commentHosts maps the text views of a diff pane to its context, so any
@@ -291,6 +294,12 @@ func decorateComments(view *tview.TextView, cursorY int) {
 	if e := ctx.commentEditing; e != nil {
 		under = e.row
 		block = make([]string, e.height)
+		e.skip = 0
+		if cs := rows[e.row]; e.reply && len(cs) > 0 {
+			shown := commentBlock(cs, width)
+			e.skip = len(shown)
+			block = append(shown, block...)
+		}
 	} else if cs, ok := rows[cursorY]; ok && cursorY >= 0 && ctx.commentOpen && (ctx.leftPaneFocused == nil || !*ctx.leftPaneFocused) {
 		under = cursorY
 		block = commentBlock(cs, width)
@@ -321,14 +330,6 @@ func decorateComments(view *tview.TextView, cursorY int) {
 	}
 }
 
-// toggleCommentAtCursor opens the comment on the cursor's line under it, or
-// closes it when it is open
-func toggleCommentAtCursor(ctx *DiffViewContext) {
-	ctx.commentOpen = !(ctx.commentOpen && ctx.commentOpenRow == *ctx.cursorY)
-	ctx.commentOpenRow = *ctx.cursorY
-	redrawDiffPane(ctx)
-}
-
 // scrollToShow returns the scroll row that shows the rows from under to under
 // plus extra, keeping under in sight, from row
 func scrollToShow(view *tview.TextView, row, under, extra int) int {
@@ -353,9 +354,13 @@ func commentMark(cs []comments.Comment) string {
 	return "[forestgreen]●[-]"
 }
 
+// commentThreadShown is how many messages of a comment show under its line
+// at most: the first, and the latest after it. The chat (I) has them all.
+const commentThreadShown = 4
+
 // commentBlock draws the comments cs as boxes width columns wide, to show
-// under the line they are on: each with its question and its first answer in
-// full, as the rest of the exchange goes on in the chat I opens
+// under the line they are on: each with its exchange, the earlier messages
+// of a long one left to the chat I opens
 func commentBlock(cs []comments.Comment, width int) []string {
 	const indent = "  "
 	inner := max(width-len(indent)-4, 20)
@@ -387,25 +392,27 @@ func commentBlock(cs []comments.Comment, width int) []string {
 				lines = append(lines, indent+"["+color+"]│[-] "+prefix+w)
 			}
 		}
-		// The comment and the first answer to it
-		shown := 0
-		for i, m := range c.Thread {
-			if i == 0 && m.From != comments.FromClaude {
-				add("[gold]Q.[-] ", m.Text)
-				shown++
-			} else if m.From == comments.FromClaude {
+		message := func(m comments.Message) {
+			if m.From == comments.FromClaude {
 				add("[forestgreen]A.[-] ", m.Text)
-				shown++
-				break
+			} else {
+				add("[gold]Q.[-] ", m.Text)
 			}
 		}
-		if more := len(c.Thread) - shown; more > 0 {
-			lines = append(lines, indent+"["+color+"]│[-] [gray]… "+plural(more, "more message")+" in the chat (I)[-]")
+		// The comment, then the latest of the exchange
+		for i, m := range c.Thread {
+			hidden := len(c.Thread) - commentThreadShown
+			switch {
+			case i == 0 || hidden <= 0 || i > hidden:
+				message(m)
+			case i == 1:
+				lines = append(lines, indent+"["+color+"]│[-] [gray]… "+plural(hidden, "earlier message")+" in the chat (I)[-]")
+			}
 		}
 		foot := "└"
-		// The keys open the chat of and delete the last comment of the line
+		// The keys go to the last comment of the line
 		if i == len(cs)-1 {
-			foot += "─ i:close  I:chat  D:delete "
+			foot += "─ i:reply  I:chat  D:delete "
 		}
 		lines = append(lines, indent+"["+color+"]"+foot+strings.Repeat("─", max(inner+2-len([]rune(foot)), 0))+"[-]")
 	}
