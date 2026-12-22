@@ -605,7 +605,7 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 					*ctx.selectEnd = *ctx.cursorY
 				}
 				if ctx.viewUpdater != nil {
-					ctx.viewUpdater.UpdateWithCursor(*ctx.currentDiffText, *ctx.cursorY)
+					ctx.viewUpdater.UpdateWithSelection(*ctx.currentDiffText, *ctx.cursorY, *ctx.selectStart, *ctx.selectEnd, *ctx.isSelecting)
 				}
 				return nil
 			case 'j':
