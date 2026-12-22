@@ -29,6 +29,8 @@ macOS と Linux（amd64 / arm64）で動作します。
 $ brew install --cask sukechannnn/tap/giff
 ```
 
+更新は `brew upgrade --cask giff` です。Claude Code のスキルを使っている場合は、続けて `giff comment install-skill` をもう一度実行してください。
+
 **go install:**
 
 ```console

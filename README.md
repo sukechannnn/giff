@@ -31,6 +31,8 @@ giff runs on macOS and Linux (amd64 / arm64).
 $ brew install --cask sukechannnn/tap/giff
 ```
 
+To update, run `brew upgrade --cask giff`, then `giff comment install-skill` again if you use the Claude Code skill.
+
 **go install:**
 
 ```console
