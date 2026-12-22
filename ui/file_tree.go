@@ -379,6 +379,46 @@ func handleFileListLeft(ctx *FileListKeyContext) {
 	}
 }
 
+// soleSubdirectory returns the index in the list of the directory that is
+// all the open directory at index holds, or -1 when it holds anything else
+func soleSubdirectory(list []FileEntry, index int) int {
+	dir := list[index]
+	sole := -1
+	for i := index + 1; i < len(list); i++ {
+		rest, inside := strings.CutPrefix(list[i].Path, dir.Path+"/")
+		if !inside || list[i].StageStatus != dir.StageStatus {
+			break
+		}
+		if strings.Contains(rest, "/") {
+			// Deeper down
+			continue
+		}
+		if sole >= 0 || !list[i].IsDirectory {
+			return -1
+		}
+		sole = i
+	}
+	return sole
+}
+
+// openSoleSubdirectories opens what the directory just opened at index
+// leads to without a choice: the directory that is all it holds, and so on
+// down, so one key opens the whole way
+func openSoleSubdirectories(ctx *FileListKeyContext, index int) {
+	for index >= 0 && index < len(*ctx.fileList) {
+		next := soleSubdirectory(*ctx.fileList, index)
+		if next < 0 {
+			return
+		}
+		entry := (*ctx.fileList)[next]
+		if ctx.dirCollapseState.IsCollapsed(entry.StageStatus, entry.Path) {
+			ctx.dirCollapseState.SetCollapsed(entry.StageStatus, entry.Path, false)
+			ctx.updateFileListView()
+		}
+		index = next
+	}
+}
+
 // handleFileListRight handles right/l key (VSCode-like):
 // collapsed dir → expand, expanded dir → first child, file → no-op
 func handleFileListRight(ctx *FileListKeyContext) {
@@ -395,6 +435,7 @@ func handleFileListRight(ctx *FileListKeyContext) {
 		// If collapsed, expand it
 		ctx.dirCollapseState.SetCollapsed(fileEntry.StageStatus, fileEntry.Path, false)
 		ctx.updateFileListView()
+		openSoleSubdirectories(ctx, *ctx.currentSelection)
 		return
 	}
 
@@ -633,7 +674,7 @@ func BuildFileListContentForBrowser(
 	tree := buildFileTree(filtered)
 	statusMap := make(map[string]string, len(filtered))
 	for _, fi := range filtered {
-		statusMap[fi.Path] = fi.ChangeStatus
+		statusMap[strings.TrimSuffix(fi.Path, "/")] = fi.ChangeStatus
 	}
 
 	var content strings.Builder
@@ -731,20 +772,26 @@ type FileListKeyContext struct {
 	updateGlobalStatus     func(string, string)
 	updateStatusTitle      func()
 	setGlobalStatusText    func(string)
-	onEsc                  func()          // if non-nil, called on Esc key
-	openTerminal           func()          // if non-nil, opens terminal command input
-	openPRDiff             func()          // if non-nil, opens the pull request diff ('pr')
-	pPressedAt             time.Time       // when 'p' was pressed, for the 'pr' sequence
-	openLinkedPR           func()          // if non-nil, opens the linked diff ('ppr')
-	pCount                 int             // how many 'p' in a row, for 'pr' and 'ppr'
-	reload                 func()          // if non-nil, 'r' re-reads a read-only diff that can change
-	restoreStatus          func()          // if non-nil, restores this view's status instead of the main view's
-	toggleFileBrowser      func()          // if non-nil, toggles file browser mode
-	showComments           func()          // if non-nil, 'I' lists the comments left with 'i'
-	switchBranch           func()          // if non-nil, 'b' lists the branches to switch to
-	toggleBlame            func()          // if non-nil, Ctrl+B shows or hides the blame of the file browser
-	isFileBrowserMode      *bool           // pointer to file browser mode flag
-	resizeFileList         func(delta int) // resize file list width
+	onEsc                  func()    // if non-nil, called on Esc key
+	openTerminal           func()    // if non-nil, opens terminal command input
+	openPRDiff             func()    // if non-nil, opens the pull request diff ('pr')
+	pPressedAt             time.Time // when 'p' was pressed, for the 'pr' sequence
+	openLinkedPR           func()    // if non-nil, opens the linked diff ('ppr')
+	pCount                 int       // how many 'p' in a row, for 'pr' and 'ppr'
+	reload                 func()    // if non-nil, 'r' re-reads a read-only diff that can change
+	restoreStatus          func()    // if non-nil, restores this view's status instead of the main view's
+	toggleFileBrowser      func()    // if non-nil, toggles file browser mode
+	// toggleUntracked shows or hides what Git does not track in the file
+	// browser, where it is set
+	toggleUntracked func()
+	// keepCollapsed reports whether the directory is to stay closed when
+	// all are opened: one whose files are not read yet
+	keepCollapsed     func(path string) bool
+	showComments      func()          // if non-nil, 'I' lists the comments left with 'i'
+	switchBranch      func()          // if non-nil, 'b' lists the branches to switch to
+	toggleBlame       func()          // if non-nil, Ctrl+B shows or hides the blame of the file browser
+	isFileBrowserMode *bool           // pointer to file browser mode flag
+	resizeFileList    func(delta int) // resize file list width
 }
 
 // filterPrompt returns the status bar prefix of the input mode in progress.
@@ -966,6 +1013,9 @@ func expandAllDirectories(ctx *FileListKeyContext) {
 		expanded := false
 		for _, entry := range *ctx.fileList {
 			if entry.IsDirectory && ctx.dirCollapseState.IsCollapsed(entry.StageStatus, entry.Path) {
+				if ctx.keepCollapsed != nil && ctx.keepCollapsed(entry.Path) {
+					continue
+				}
 				ctx.dirCollapseState.SetCollapsed(entry.StageStatus, entry.Path, false)
 				expanded = true
 			}
@@ -1228,6 +1278,9 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 					if ctx.dirCollapseState != nil {
 						ctx.dirCollapseState.ToggleCollapsed(fileEntry.StageStatus, fileEntry.Path)
 						ctx.updateFileListView()
+						if !ctx.dirCollapseState.IsCollapsed(fileEntry.StageStatus, fileEntry.Path) {
+							openSoleSubdirectories(ctx, *ctx.currentSelection)
+						}
 						// Adjust if currentSelection is out of range
 						if *ctx.currentSelection >= len(*ctx.fileList) {
 							*ctx.currentSelection = len(*ctx.fileList) - 1
@@ -1863,6 +1916,11 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 			case 'I': // 'I' to list the comments left with 'i'
 				if ctx.showComments != nil {
 					ctx.showComments()
+				}
+				return nil
+			case '.': // '.' to show what Git does not track in the file browser
+				if ctx.toggleUntracked != nil && ctx.isFileBrowserMode != nil && *ctx.isFileBrowserMode {
+					ctx.toggleUntracked()
 				}
 				return nil
 			case 'f': // 'f' to toggle file browser mode

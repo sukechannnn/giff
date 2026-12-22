@@ -69,6 +69,10 @@ func buildFileTreeFromGitFiles(files []git.FileInfo) *TreeNode {
 			continue
 		}
 
+		// A path ending with a slash is a directory listed by itself, whose
+		// files are not known yet
+		isDir := strings.HasSuffix(file, "/")
+		file = strings.TrimSuffix(file, "/")
 		parts := strings.Split(file, "/")
 		currentNode := root
 
@@ -78,7 +82,7 @@ func buildFileTreeFromGitFiles(files []git.FileInfo) *TreeNode {
 			if _, exists := currentNode.Children[part]; !exists {
 				newNode := &TreeNode{
 					Name:     part,
-					IsFile:   isLastPart,
+					IsFile:   isLastPart && !isDir,
 					Children: make(map[string]*TreeNode),
 				}
 				if isLastPart {
@@ -233,7 +237,7 @@ func renderFileTreeForGitFiles(
 			} else if !focusedPane && *regionIndex == currentSelection {
 				sb.WriteString(fmt.Sprintf(`%s[black:white]["file-%d"]%s%s[""][-:-]`+"\n", prefix, *regionIndex, connector, escapedDisplayName))
 			} else {
-				sb.WriteString(fmt.Sprintf(`%s[white:%s]["file-%d"]%s%s[""][-:-]`+"\n", prefix, util.NotSelectedFileLineColor, *regionIndex, connector, escapedDisplayName))
+				sb.WriteString(fmt.Sprintf(`%s[%s:%s]["file-%d"]%s%s[""][-:-]`+"\n", prefix, entryColor(statusMap[child.FullPath]), util.NotSelectedFileLineColor, *regionIndex, connector, escapedDisplayName))
 			}
 			lineNumberMap[*regionIndex] = *currentLine
 			(*regionIndex)++
@@ -257,7 +261,7 @@ func renderFileTreeForGitFiles(
 			} else if !focusedPane && *regionIndex == currentSelection {
 				sb.WriteString(fmt.Sprintf(`%s[black:white]["file-%d"]%s%s[""][-:-]`+"\n", prefix, *regionIndex, connector, dirDisplay))
 			} else {
-				sb.WriteString(fmt.Sprintf(`%s[white:%s]["file-%d"]%s%s[""][-:-]`+"\n", prefix, util.NotSelectedFileLineColor, *regionIndex, connector, dirDisplay))
+				sb.WriteString(fmt.Sprintf(`%s[%s:%s]["file-%d"]%s%s[""][-:-]`+"\n", prefix, entryColor(statusMap[child.FullPath]), util.NotSelectedFileLineColor, *regionIndex, connector, dirDisplay))
 			}
 			lineNumberMap[*regionIndex] = *currentLine
 			(*regionIndex)++
@@ -435,6 +439,19 @@ func collectPathsInTreeOrder(node *TreeNode, collapseState *DirCollapseState, st
 		}
 	}
 	return result
+}
+
+// untrackedStatus is the status of what the file browser lists though Git
+// does not track it
+const untrackedStatus = "not tracked"
+
+// entryColor is the color of the name of a file or directory of the status
+// in the file list, when the cursor is not on it
+func entryColor(status string) string {
+	if status == untrackedStatus {
+		return "gray"
+	}
+	return "white"
 }
 
 // formatFileWithStatus adds status decoration to filename

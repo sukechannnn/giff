@@ -399,8 +399,50 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	// Variable to preserve scroll position
 	var preserveScrollRow int = -1
 
+	// What Git does not track, ignored or not, is listed in the file browser
+	// too, unless it is hidden. Of a directory with nothing tracked in it,
+	// the files are read when it is opened: browserLazyDirs tells of each
+	// whether they are.
+	browserUntracked := true
+	browserLazyDirs := map[string]bool{}
+	addBrowserEntries := func(entries []string) {
+		for _, entry := range entries {
+			browserFiles = append(browserFiles, git.FileInfo{Path: entry, ChangeStatus: untrackedStatus})
+			if dir, isDir := strings.CutSuffix(entry, "/"); isDir {
+				if _, known := browserLazyDirs[dir]; !known {
+					browserLazyDirs[dir] = false
+					browserCollapseState.SetCollapsed("browser", dir, true)
+				}
+			}
+		}
+	}
+	// readOpenedBrowserDirs reads the directories opened since the last time
+	readOpenedBrowserDirs := func() {
+		var opened []string
+		for dir, read := range browserLazyDirs {
+			if !read && !browserCollapseState.IsCollapsed("browser", dir) {
+				opened = append(opened, dir)
+			}
+		}
+		for _, dir := range opened {
+			browserLazyDirs[dir] = true
+			addBrowserEntries(git.DirEntries(browserRoot, dir))
+		}
+	}
+	// listBrowserUntracked adds what Git does not track to the files of the
+	// browser, and reports whether it could
+	listBrowserUntracked := func() bool {
+		entries, err := git.UntrackedEntries(browserRoot)
+		if err != nil {
+			return false
+		}
+		addBrowserEntries(entries)
+		return true
+	}
+
 	// Build browser file list content
 	buildBrowserContent := func(focusedPane bool) string {
+		readOpenedBrowserDirs()
 		return BuildFileListContentForBrowser(
 			browserFiles,
 			currentSelection,
@@ -1390,6 +1432,14 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	// selected, and its content is shown with the cursor on line (1-based).
 	enterFileBrowser := func(target string, line int) {
 		browserRoot = repoRoot
+		// Listed meanwhile, so the browser opens no later for it
+		untracked := make(chan []string, 1)
+		if browserUntracked {
+			go func() {
+				entries, _ := git.UntrackedEntries(repoRoot)
+				untracked <- entries
+			}()
+		}
 		allFiles, err := git.GetAllTrackedFiles(repoRoot)
 		if err != nil {
 			updateGlobalStatus("Failed to get file list: "+err.Error(), "tomato")
@@ -1448,13 +1498,17 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 				browserCollapseState.SetCollapsed("browser", entry.Path, true)
 			}
 		}
+		clear(browserLazyDirs)
+		if browserUntracked {
+			addBrowserEntries(<-untracked)
+		}
 		if target != "" {
 			selectInBrowser(target)
 		}
 		fileListKeyContext.dirCollapseState = browserCollapseState
 		fileListKeyContext.filterQuery = &browserFilterQuery
 		fileListKeyContext.isFilterMode = &browserFilterMode
-		fileListView.SetTitle(util.ColoredTitle(util.FileListTitleColor, "File Browser (f/Esc: back to diff)"))
+		fileListView.SetTitle(util.ColoredTitle(util.FileListTitleColor, "File Browser (f/Esc: back to diff, .: hide untracked)"))
 		// Switch diff view to file viewer updater
 		diffViewContext.viewUpdater = newFileViewUpdater()
 		updateFileListView()
@@ -1511,6 +1565,52 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		}
 	}
 
+	fileListKeyContext.keepCollapsed = func(path string) bool {
+		read, lazy := browserLazyDirs[path]
+		return isFileBrowserMode && lazy && !read
+	}
+	fileListKeyContext.toggleUntracked = func() {
+		// A file opened by itself, outside a repository, has no others
+		if !isFileBrowserMode || browserRoot != repoRoot {
+			return
+		}
+		var selected FileEntry
+		if currentSelection >= 0 && currentSelection < len(fileList) {
+			selected = fileList[currentSelection]
+		}
+		if browserUntracked {
+			tracked := browserFiles[:0]
+			for _, f := range browserFiles {
+				if f.ChangeStatus != untrackedStatus {
+					tracked = append(tracked, f)
+				}
+			}
+			browserFiles = tracked
+			clear(browserLazyDirs)
+			browserUntracked = false
+			updateGlobalStatus("Untracked and ignored files: hidden (.: show)", "forestgreen")
+		} else {
+			if !listBrowserUntracked() {
+				updateGlobalStatus("Failed to list the untracked files", "tomato")
+				return
+			}
+			browserUntracked = true
+			updateGlobalStatus("Untracked and ignored files: shown in gray (.: hide)", "forestgreen")
+		}
+		updateFileListView()
+		// The cursor stays on its file, or on the nearest one left
+		for i, entry := range fileList {
+			if entry.Path == selected.Path && entry.IsDirectory == selected.IsDirectory {
+				currentSelection = i
+				break
+			}
+		}
+		if currentSelection >= len(fileList) {
+			currentSelection = max(len(fileList)-1, 0)
+		}
+		updateFileListView()
+		updateSelectedFileDiff()
+	}
 	fileListKeyContext.toggleFileBrowser = func() {
 		if isFileBrowserMode {
 			leaveFileBrowser()
@@ -1818,6 +1918,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	// If an external file path was supplied (outside the repo), bootstrap the
 	// file browser with just that file so the user lands directly in file view.
 	if externalFile != "" {
+		clear(browserLazyDirs)
 		browserRoot = filepath.Dir(externalFile)
 		browserFiles = []git.FileInfo{{Path: filepath.Base(externalFile)}}
 		isFileBrowserMode = true
