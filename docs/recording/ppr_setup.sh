@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates the throwaway clone of giff that ppr.tape records: the change that
+# Creates the throwaway clone of giff that ppr.tape and ppr.ja.tape record: the change that
 # made go jump from a definition to its uses, committed on a branch and pushed
 # to a remote that is a directory next to it, so that nothing leaves the machine.
 # Usage: docs/recording/ppr_setup.sh <dir>

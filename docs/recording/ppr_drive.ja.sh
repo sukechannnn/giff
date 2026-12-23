@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# ppr_drive.sh with the captions, the question and the answer in English.
 # Plays the ppr demo in the tmux server giff-demo: captions, keys and pauses.
-# Usage: docs/recording/ppr_drive.en.sh <clone>
+# Usage: docs/recording/ppr_drive.ja.sh <clone>
 set -euo pipefail
 
 clone=$1
@@ -18,32 +17,32 @@ type_text() {
 	for ((i = 0; i < ${#1}; i++)); do t send-keys -l -- "${1:i:1}"; sleep 0.05; done
 }
 
-caption "The PR is pushed, and there are no local changes yet"
+caption "PR は push 済み。ローカルの変更はまだありません"
 sleep 2
-key "ppr" "PR + local diff" 2.5 p p r
-caption "Here is the whole PR. Let's find something to improve"
-key "j" "next file" 0.8 j j j j
-key "Enter" "open the diff" 0.8 Enter
-key "/" "search" 0.3 /
+key "ppr" "PR + ローカルの差分" 2.5 p p r
+caption "PR 全体の差分が出ます。気になるところを探して…"
+key "j" "次のファイル" 0.8 j j j j
+key "Enter" "差分を開く" 0.8 Enter
+key "/" "検索" 0.3 /
 type_text "what :="
-key "Enter" "search" 0.8 Enter
-key "Ctrl+E" "scroll" 0
+key "Enter" "検索" 0.8 Enter
+key "Ctrl+E" "スクロール" 0
 t send-keys -N 10 C-e # at once: each step would weigh on the GIF
 sleep 0.8
 
-caption "Ask Claude Code to change it"
-key "i" "ask Claude Code" 0.6 i
-type_text "Can this use our plural() helper?"
+caption "Claude Code に直してもらいます"
+key "i" "Claude Code に聞く" 0.6 i
+type_text "既存の plural() を使える？"
 sleep 0.6
-key "Enter" "send" 0 Enter
+key "Enter" "送信" 0 Enter
 t set -g @key ""
 sleep 7
-caption "In the PR diff, ┃ marks only the lines not pushed yet"
+caption "PR の差分の中で、直したところにだけ ┃ が付きます（まだ push していない行）"
 sleep 6
 
-caption "Commit and push it..."
+caption "commit して push すると…"
 git -C "$clone" commit -qam "refactor: use plural()"
 git -C "$clone" push -q
 sleep 4
-caption "...and ┃ is gone: the change is in the PR"
+caption "┃ が消えて、PR に入ったことが分かります"
 sleep 4

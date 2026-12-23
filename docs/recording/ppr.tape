@@ -19,7 +19,7 @@ Set Theme "Catppuccin Mocha"
 Hide
 Type "export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8; R=$PWD/docs/recording T=$(mktemp -d) && $R/ppr_setup.sh $T && cd $T/giff && export GIFF_COMMENTS_DIR=$T/comments COLORTERM=truecolor" Enter
 Sleep 8s
-Type "clear && ($R/claude.sh $T/bin/giff 'はい。件数の表示を plural() にまとめ、if を3つから1つに減らしました。' >$T/claude.log 2>&1 & sleep 2.5; exec $R/ppr_drive.sh $T/giff >$T/drive.log 2>&1) & tmux -L giff-demo -f $R/tmux.conf new-session $T/bin/giff" Enter
+Type "clear && ($R/claude.sh $T/bin/giff >$T/claude.log 2>&1 & sleep 2.5; exec $R/ppr_drive.sh $T/giff >$T/drive.log 2>&1) & tmux -L giff-demo -f $R/tmux.conf new-session $T/bin/giff" Enter
 Sleep 2.2s
 Show
 

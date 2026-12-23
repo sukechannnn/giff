@@ -23,7 +23,7 @@ giff is for reading: it does not stage, discard or commit.
 
 `ppr`, the diff of the pull request with your local changes on top:
 
-![The PR diff with the local changes on top](./docs/images/ppr.en.gif)
+![The PR diff with the local changes on top](./docs/images/ppr.gif)
 
 ## Install
 
