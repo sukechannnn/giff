@@ -891,7 +891,20 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	// the old one leaves without showing the main view, and the new one
 	// takes its place, or the main view does if it cannot open
 	reopening := false
+	// switchNotice is what is to be told of the switch over the view that
+	// opens anew, which hides the status line of the main one
+	switchNotice := ""
+	tellSwitchNotice := func(view tview.Primitive) {
+		if switchNotice == "" {
+			return
+		}
+		text := switchNotice
+		switchNotice = ""
+		fail, _, _ := showNotice(app, view, app.GetFocus(), "")
+		fail(text)
+	}
 	backToMain := func(quiet bool) {
+		switchNotice = ""
 		if quiet {
 			setRoot(app, mainFlex)
 			app.SetFocus(fileListView)
@@ -981,6 +994,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 					app.SetFocus(focusBefore)
 				})
 				setRoot(app, prView)
+				tellSwitchNotice(prView)
 			})
 		}()
 	}
@@ -1100,6 +1114,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 					app.SetFocus(focusBefore)
 				})
 				setRoot(app, linkedView)
+				tellSwitchNotice(linkedView)
 			})
 		}()
 	}
@@ -1677,7 +1692,11 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 						message += fmt.Sprintf(" (#%d)  pr: PR diff", b.PR.Number)
 					}
 					if diverged != nil {
-						updateGlobalStatus("Switched to "+tview.Escape(b.Name)+", not updated: it has diverged from the pull request (commits on both sides)", "darkorange")
+						text := "Switched to " + tview.Escape(b.Name) + ", not updated: it has diverged from the pull request (commits on both sides)"
+						updateGlobalStatus(text, "darkorange")
+						if then != nil {
+							switchNotice = text + "\nThe diff is that of the local branch, with commits the pull request may no longer have."
+						}
 					} else {
 						updateGlobalStatus(message, "forestgreen")
 					}
