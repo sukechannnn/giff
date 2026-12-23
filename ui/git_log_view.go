@@ -1043,10 +1043,10 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 			// Ctrl+L: the Git log, which comes back here
 			fileListKeyContext.showGitLog = func() {
 				gitLogView := NewGitLogView(app, repoRoot, func() {
-					app.SetRoot(host, true)
+					setRoot(app, host)
 					app.SetFocus(fileListView)
 				})
-				app.SetRoot(gitLogView.GetView(), true)
+				setRoot(app, gitLogView.GetView())
 			}
 		}
 	}

@@ -112,18 +112,31 @@ func syncWrap(view *tview.TextView) {
 	}
 }
 
-// widthWatched is whether the widths of the wrapped views are watched
-var widthWatched bool
+// screenWatched is whether watchScreen is in place
+var screenWatched bool
 
-// watchPaneWidths has a wrapped pane drawn again when the width of one of
+// watchScreen follows each draw of the screen: it moves the marks of the
+// comments being answered, shows what the mouse selects, and has a wrapped pane drawn again when the width of one of
 // its views is no longer the one its rows are wrapped to: once the view is
 // first laid out, and as the terminal is resized
-func watchPaneWidths(app *tview.Application) {
-	if widthWatched || app == nil {
+func watchScreen(app *tview.Application) {
+	if screenWatched || app == nil {
 		return
 	}
-	widthWatched = true
-	app.SetAfterDrawFunc(func(tcell.Screen) {
+	screenWatched = true
+	mouseSet := false
+	app.SetAfterDrawFunc(func(screen tcell.Screen) {
+		screenNow = screen
+		if !mouseSet {
+			// Of the mouse, only what it is pressed for: tview asks for every
+			// move, and draws the screen on each
+			mouseSet = true
+			screen.EnableMouse(tcell.MouseButtonEvents | tcell.MouseDragEvents)
+		}
+		animateAnsweringMarks(app, screen)
+		if mouseDrag != nil {
+			mouseDrag.draw(screen)
+		}
 		if !wrapLines {
 			return
 		}
@@ -301,7 +314,6 @@ func scrollWrappedPane(ctx *DiffViewContext, direction int) {
 // again
 func toggleWrapLines(ctx *DiffViewContext) {
 	wrapLines = !wrapLines
-	watchPaneWidths(ctx.app)
 	if ctx.viewUpdater != nil && ctx.currentFile != nil && *ctx.currentFile != "" && ctx.currentDiffText != nil {
 		redrawPaneAsIs(ctx)
 	}

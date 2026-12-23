@@ -376,6 +376,10 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 				clearWordCursor(ctx)
 				return nil
 			}
+			// The comment open under the line, left by closing its reply box
+			if closeOpenComment(ctx) {
+				return nil
+			}
 			// If search results exist, first Esc clears them: a search of the
 			// diff pane first, which leaves the grep of the file list, then
 			// that one

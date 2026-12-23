@@ -94,7 +94,7 @@ func showNotice(app *tview.Application, view, focusBack tview.Primitive, text st
 			return
 		}
 		closed = true
-		app.SetRoot(view, true)
+		setRoot(app, view)
 		app.SetFocus(focusBack)
 	}
 	fail = func(text string) {
@@ -130,7 +130,7 @@ func showNotice(app *tview.Application, view, focusBack tview.Primitive, text st
 	pages := tview.NewPages().
 		AddPage("main", view, true, true).
 		AddPage("notice", modal, true, true)
-	app.SetRoot(pages, true)
+	setRoot(app, pages)
 	app.SetFocus(box)
 	return fail, done, hold
 }
@@ -145,7 +145,7 @@ func showBranchPicker(app *tview.Application, repoRoot string, mainView, focusBa
 	closed := false
 	closePicker := func() {
 		closed = true
-		app.SetRoot(mainView, true)
+		setRoot(app, mainView)
 		app.SetFocus(focusBack)
 	}
 
@@ -351,7 +351,7 @@ func showBranchPicker(app *tview.Application, repoRoot string, mainView, focusBa
 	pages := tview.NewPages().
 		AddPage("main", mainView, true, true).
 		AddPage("branches", modal, true, true)
-	app.SetRoot(pages, true)
+	setRoot(app, pages)
 	app.SetFocus(list)
 	return update
 }

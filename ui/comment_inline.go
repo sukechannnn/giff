@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rivo/tview"
+	"github.com/rivo/uniseg"
 	"github.com/sukechannnn/giff/comments"
 )
 
@@ -37,6 +38,7 @@ var commentHosts = map[*tview.TextView]*DiffViewContext{}
 // registerCommentViews lets the diff pane of ctx show the comments, those
 // on what it shows already included
 func registerCommentViews(ctx *DiffViewContext) {
+	watchScreen(ctx.app)
 	for _, view := range []*tview.TextView{ctx.diffView, ctx.beforeView, ctx.afterView} {
 		if view != nil {
 			commentHosts[view] = ctx
@@ -238,6 +240,17 @@ func commentRows(ctx *DiffViewContext) map[int][]comments.Comment {
 	return rows
 }
 
+// closeOpenComment closes the comment opened under the cursor's line, and
+// returns whether there was one
+func closeOpenComment(ctx *DiffViewContext) bool {
+	if !ctx.commentOpen || ctx.commentOpenRow != *ctx.cursorY || len(commentRows(ctx)[*ctx.cursorY]) == 0 {
+		return false
+	}
+	ctx.commentOpen = false
+	redrawDiffPane(ctx)
+	return true
+}
+
 // decorateComments shows the comments in the diff pane view belongs to,
 // once it is drawn, with the cursor on cursorY (-1 when it is not shown)
 func decorateComments(view *tview.TextView, cursorY int) {
@@ -358,12 +371,44 @@ func commentMark(cs []comments.Comment) string {
 // at most: the first, and the latest after it. The chat (I) has them all.
 const commentThreadShown = 4
 
+// commentIndent is what the comments under a line are indented by
+const commentIndent = "  "
+
+// commentTextColumn is the column the text of a comment starts at, after its
+// edge and its "Q. " or "A. "
+const commentTextColumn = len(commentIndent) + 5
+
+// commentTextWidth is the width the text of a comment is wrapped to, in a
+// pane width columns wide
+func commentTextWidth(width int) int {
+	return max(commentBoxWidth(width)-commentTextColumn+len(commentIndent)-2, 17)
+}
+
+// commentBoxWidth is how wide the box of a comment is, its edges included,
+// in a pane width columns wide: a column is left after it, as before it
+func commentBoxWidth(width int) int {
+	return width - len(commentIndent) - 1
+}
+
+// commentBorder returns the top or the bottom of the box of a comment, from
+// its corner left to its corner right, with text on it
+func commentBorder(left, text, right string, textWidth int) string {
+	line := left + text
+	// The text of the comment, and what is around it
+	room := textWidth + commentTextColumn - len(commentIndent) + 2 - uniseg.StringWidth(line) - 1
+	if room < 0 {
+		runes := []rune(line)
+		line, room = string(runes[:max(len(runes)+room, 1)]), 0
+	}
+	return line + strings.Repeat("─", room) + right
+}
+
 // commentBlock draws the comments cs as boxes width columns wide, to show
 // under the line they are on: each with its exchange, the earlier messages
 // of a long one left to the chat I opens
 func commentBlock(cs []comments.Comment, width int) []string {
-	const indent = "  "
-	inner := max(width-len(indent)-4, 20)
+	const indent = commentIndent
+	textWidth := commentTextWidth(width)
 	var lines []string
 	for i, c := range cs {
 		color, state := "gold", "waiting for /giff"
@@ -371,14 +416,19 @@ func commentBlock(cs []comments.Comment, width int) []string {
 		case comments.StatusAnswered:
 			color, state = "forestgreen", "answered"
 		case comments.StatusInProgress:
-			color, state = "gold", "Claude Code is answering"
+			color, state = "gold", answeringMark+" Claude Code is answering"
 		}
-		head := "┌ " + state + " "
-		lines = append(lines, indent+"["+color+"]"+head+strings.Repeat("─", max(inner+2-len([]rune(head)), 0))+"[-]")
+		lines = append(lines, indent+"["+color+"]"+commentBorder("┌", " "+state+" ", "┐", textWidth)+"[-]")
+		// row is a line of the text after its label, up to the right edge
+		row := func(label, text string) {
+			pad := strings.Repeat(" ", max(textWidth+3-tview.TaggedStringWidth(label+text), 0))
+			lines = append(lines, indent+"["+color+"]│[-] "+label+text+pad+" ["+color+"]│[-]")
+		}
 		add := func(label, text string) {
 			wrapped := []string{}
-			for _, para := range strings.Split(text, "\n") {
-				w := tview.WordWrap(tview.Escape(para), inner-3)
+			// A tab would move the right edge by as many columns as it takes
+			for _, para := range strings.Split(strings.ReplaceAll(text, "\t", "    "), "\n") {
+				w := tview.WordWrap(tview.Escape(para), textWidth)
 				if len(w) == 0 {
 					w = []string{""}
 				}
@@ -389,7 +439,8 @@ func commentBlock(cs []comments.Comment, width int) []string {
 				if i == 0 {
 					prefix = label
 				}
-				lines = append(lines, indent+"["+color+"]│[-] "+prefix+w)
+				// The space a line is wrapped at is left at its end
+				row(prefix, strings.TrimRight(w, " "))
 			}
 		}
 		message := func(m comments.Message) {
@@ -406,15 +457,15 @@ func commentBlock(cs []comments.Comment, width int) []string {
 			case i == 0 || hidden <= 0 || i > hidden:
 				message(m)
 			case i == 1:
-				lines = append(lines, indent+"["+color+"]│[-] [gray]… "+plural(hidden, "earlier message")+" in the chat (I)[-]")
+				row("", "[gray]… "+plural(hidden, "earlier message")+" in the chat (I)[-]")
 			}
 		}
-		foot := "└"
+		foot := ""
 		// The keys go to the last comment of the line
 		if i == len(cs)-1 {
-			foot += "─ i:reply  I:chat  D:delete "
+			foot = "─ i:reply  I:chat  D:delete  Esc:close "
 		}
-		lines = append(lines, indent+"["+color+"]"+foot+strings.Repeat("─", max(inner+2-len([]rune(foot)), 0))+"[-]")
+		lines = append(lines, indent+"["+color+"]"+commentBorder("└", foot, "┘", textWidth)+"[-]")
 	}
 	return lines
 }

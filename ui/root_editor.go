@@ -889,7 +889,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 	reopening := false
 	backToMain := func(quiet bool) {
 		if quiet {
-			app.SetRoot(mainFlex, true)
+			setRoot(app, mainFlex)
 			app.SetFocus(fileListView)
 		}
 	}
@@ -971,10 +971,10 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 					if reopening {
 						return
 					}
-					app.SetRoot(mainFlex, true)
+					setRoot(app, mainFlex)
 					app.SetFocus(focusBefore)
 				})
-				app.SetRoot(prView, true)
+				setRoot(app, prView)
 			})
 		}()
 	}
@@ -1066,10 +1066,10 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 					if reopening {
 						return
 					}
-					app.SetRoot(mainFlex, true)
+					setRoot(app, mainFlex)
 					app.SetFocus(focusBefore)
 				})
-				app.SetRoot(linkedView, true)
+				setRoot(app, linkedView)
 			})
 		}()
 	}
@@ -1467,7 +1467,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		browserOrigin = nil
 		exitFileBrowser()
 		if origin != nil {
-			app.SetRoot(origin.view, true)
+			setRoot(app, origin.view)
 			app.SetFocus(origin.focus)
 		}
 	}
@@ -1483,12 +1483,12 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 					path = ""
 				}
 			}
-			app.SetRoot(mainFlex, true)
+			setRoot(app, mainFlex)
 			leftPaneFocused = !pane || path == ""
 			enterFileBrowser(path, line)
 			if !isFileBrowserMode {
 				// The files could not be listed, and the status says why
-				app.SetRoot(view, true)
+				setRoot(app, view)
 				app.SetFocus(focus)
 				return
 			}

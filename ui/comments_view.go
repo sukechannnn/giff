@@ -113,8 +113,14 @@ func commentCode(ctx *DiffViewContext, start, end int) string {
 // selected, for a question or a request on them, and keeps it for Claude
 // Code to answer with `giff comment`
 func addComment(ctx *DiffViewContext) {
-	// On a line with a comment, i opens it under the line to reply to it
+	// On a line with a comment, i opens it under the line, and i again replies
+	// to it
 	if cs := commentRows(ctx)[*ctx.cursorY]; !*ctx.isSelecting && len(cs) > 0 {
+		if !ctx.commentOpen || ctx.commentOpenRow != *ctx.cursorY {
+			ctx.commentOpen, ctx.commentOpenRow = true, *ctx.cursorY
+			redrawDiffPane(ctx)
+			return
+		}
 		replyToComment(ctx, cs[len(cs)-1])
 		return
 	}
@@ -127,8 +133,7 @@ func addComment(ctx *DiffViewContext) {
 	if *ctx.isSelecting && *ctx.selectStart >= 0 && *ctx.selectEnd >= 0 {
 		row = max(*ctx.selectStart, *ctx.selectEnd)
 	}
-	title := fmt.Sprintf(" Comment on %s  (Enter:save  Shift+Enter:newline  Esc:cancel) ", tview.Escape(target.Location()))
-	input := commentInput{title: title, placeholder: "Ask Claude Code about these lines, or ask it to change them", row: row}
+	input := commentInput{title: "Comment on " + target.Location(), keys: "Enter:save  Shift+Enter:newline  Esc:cancel", placeholder: "Ask Claude Code about these lines, or ask it to change them", row: row}
 	showCommentInput(ctx, input, func(question string) {
 		target.Question = question
 		saved, err := comments.Add(ctx.repoRoot, target)
@@ -154,7 +159,8 @@ func addComment(ctx *DiffViewContext) {
 // replyToComment opens the exchange of c under the cursor's line, with a
 // text area under it to go on with it, as the chat (I) does: Enter sends
 // the reply, and the exchange stays open for the answer to show in. Esc
-// closes both, and keeps what was written for the next time.
+// closes the text area alone, keeping what was written for the next time, and
+// Esc again the exchange.
 func replyToComment(ctx *DiffViewContext, c comments.Comment) {
 	row := *ctx.cursorY
 	ctx.commentOpen, ctx.commentOpenRow = true, row
@@ -163,7 +169,8 @@ func replyToComment(ctx *DiffViewContext, c comments.Comment) {
 		placeholder = "Add to what you asked: Claude Code has not answered yet"
 	}
 	input := commentInput{
-		title:       " Reply  (Enter:send  Shift+Enter:newline  Esc:close) ",
+		title:       "Reply",
+		keys:        "Enter:send  Shift+Enter:newline  Esc:close",
 		placeholder: placeholder,
 		row:         row,
 		reply:       true,
@@ -183,14 +190,13 @@ func replyToComment(ctx *DiffViewContext, c comments.Comment) {
 		} else {
 			delete(commentChatDrafts, c.ID)
 		}
-		ctx.commentOpen = false
 	})
 }
 
 // closeModal puts the main view back and the focus where it was, the file
 // list or the diff pane
 func closeModal(ctx *DiffViewContext, focus tview.Primitive) {
-	ctx.app.SetRoot(ctx.mainView, true)
+	setRoot(ctx.app, ctx.mainView)
 	ctx.app.SetFocus(focus)
 }
 
@@ -206,7 +212,7 @@ func showModal(ctx *DiffViewContext, name string, box tview.Primitive, height in
 	pages := tview.NewPages().
 		AddPage("main", ctx.mainView, true, true).
 		AddPage(name, modal, true, true)
-	ctx.app.SetRoot(pages, true)
+	setRoot(ctx.app, pages)
 	ctx.app.SetFocus(focus)
 }
 
@@ -229,7 +235,7 @@ func deleteCommentAtCursor(ctx *DiffViewContext) {
 
 // commentInputHeight is how many rows the text area of a comment takes
 // under its lines, its border included
-const commentInputHeight = 7
+const commentInputHeight = 6
 
 // redrawDiffPane draws the diff pane again as it is
 func redrawDiffPane(ctx *DiffViewContext) {
@@ -238,11 +244,12 @@ func redrawDiffPane(ctx *DiffViewContext) {
 	}
 }
 
-// commentInput is what the text area of a comment is: its title and
-// placeholder, the row it goes under, whether it replies to the comments on
+// commentInput is what the text area of a comment is: its title, the keys
+// it takes and its placeholder, the row it goes under, whether it replies to the comments on
 // that row, shown above it, and the text it opens with
 type commentInput struct {
 	title       string
+	keys        string
 	placeholder string
 	row         int
 	reply       bool
@@ -254,8 +261,10 @@ type commentInput struct {
 // text on Enter, and cancel, when not nil, with it on Esc
 func showCommentInput(ctx *DiffViewContext, c commentInput, save, cancel func(string)) {
 	focus := ctx.app.GetFocus()
-	background := util.ModalBackgroundColor.ToTcellColor()
-	row, title := c.row, c.title
+	// It looks as the comment it becomes: on the background of the pane, in
+	// the same box, with the text at the same place
+	background := util.BackgroundColor.ToTcellColor()
+	row := c.row
 
 	input := tview.NewTextArea().SetPlaceholder(c.placeholder)
 	input.SetText(c.draft, true)
@@ -263,9 +272,6 @@ func showCommentInput(ctx *DiffViewContext, c commentInput, save, cancel func(st
 	input.SetTextStyle(tcell.StyleDefault.Foreground(util.MainTextColor.ToTcellColor()).Background(background))
 	input.SetPlaceholderStyle(tcell.StyleDefault.Foreground(util.PlaceholderColor.ToTcellColor()).Background(background))
 	input.SetBackgroundColor(background)
-	// Gold, as the comment it becomes is until it is answered
-	gold := tcell.GetColor("gold")
-	input.SetBorder(true).SetBorderColor(gold).SetTitleColor(gold).SetTitle(title).SetTitleAlign(tview.AlignLeft)
 
 	// Room under the lines, which the text area lies over
 	editing := &commentEditing{row: row, height: commentInputHeight, reply: c.reply}
@@ -301,37 +307,50 @@ func showCommentInput(ctx *DiffViewContext, c commentInput, save, cancel func(st
 		return event
 	})
 
-	anchored := &anchoredBox{Box: tview.NewBox(), inner: input, place: func() (int, int, int, int) {
+	anchored := &anchoredBox{Box: tview.NewBox().SetBackgroundColor(background), inner: input, title: c.title, keys: c.keys, place: func() (int, int, int, int) {
 		view := ctx.diffView
 		x, y, width, height := view.GetInnerRect()
 		if *ctx.isSplitView && !inFileView(ctx) {
 			view = ctx.afterView
-			bx, _, _, _ := ctx.beforeView.GetInnerRect()
-			ax, ay, aw, ah := ctx.afterView.GetInnerRect()
-			x, y, width, height = bx, ay, ax+aw-bx, ah
+			x, y, width, height = view.GetInnerRect()
 		}
 		offset, _ := view.GetScrollOffset()
 		top := y + paneLineOfRow(view, row+1+editing.skip) - offset
 		rows := min(commentInputHeight, y+height-top)
-		return x + 2, top, max(width-2, 10), max(rows, 3)
+		return x + len(commentIndent), top, commentTextWidth(width) + commentTextColumn - len(commentIndent) + 2, max(rows, 3)
 	}}
 	pages := tview.NewPages().
 		AddPage("main", ctx.mainView, true, true).
 		AddPage("comment", anchored, true, true)
-	ctx.app.SetRoot(pages, true)
+	setRoot(ctx.app, pages)
 	ctx.app.SetFocus(input)
 }
 
-// anchoredBox draws inner at the place place gives, worked out anew on every
-// draw, such as under a row of the diff pane however the screen is resized
+// anchoredBox draws inner in the box of a comment, with title on it and keys
+// under it, at the place place gives, worked out anew on every draw, such as under a row of the diff pane however the screen is resized
 type anchoredBox struct {
 	*tview.Box
 	inner tview.Primitive
+	title string
+	keys  string
 	place func() (x, y, width, height int)
 }
 
 func (a *anchoredBox) Draw(screen tcell.Screen) {
-	a.inner.SetRect(a.place())
+	x, y, width, height := a.place()
+	a.SetRect(x, y, width, height)
+	a.DrawForSubclass(screen, a)
+	// Gold, as the comment is until it is answered
+	gold := tcell.GetColor("gold")
+	text := width - 2 - commentTextColumn + len(commentIndent)
+	tview.Print(screen, tview.Escape(commentBorder("┌", " "+a.title+" ", "┐", text)), x, y, width, tview.AlignLeft, gold)
+	for i := 1; i < height-1; i++ {
+		tview.Print(screen, "│", x, y+i, 1, tview.AlignLeft, gold)
+		tview.Print(screen, "│", x+width-1, y+i, 1, tview.AlignLeft, gold)
+	}
+	tview.Print(screen, "Q.", x+2, y+1, 2, tview.AlignLeft, gold)
+	tview.Print(screen, tview.Escape(commentBorder("└", "─ "+a.keys+" ", "┘", text)), x, y+height-1, width, tview.AlignLeft, gold)
+	a.inner.SetRect(x+commentTextColumn-len(commentIndent), y+1, text, height-2)
 	a.inner.Draw(screen)
 }
 
@@ -403,7 +422,7 @@ func showComments(ctx *DiffViewContext) {
 		switch n.Status {
 		case comments.StatusAnswered:
 		case comments.StatusInProgress:
-			b.WriteString("[gold]Claude Code is answering...[-]\n")
+			b.WriteString("[gold]" + answeringMark + " Claude Code is answering...[-]\n")
 		default:
 			b.WriteString("[gray]Not picked up yet: run /giff in Claude Code, in this repository[-]\n")
 		}

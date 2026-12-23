@@ -290,7 +290,7 @@ func showDefinition(ctx *DiffViewContext, d git.Location, word string) {
 // closes the picker.
 func showDefinitionPicker(ctx *DiffViewContext, defs []git.Location, title, word string, selected int, open func(git.Location)) {
 	closePicker := func() {
-		ctx.app.SetRoot(ctx.mainView, true)
+		setRoot(ctx.app, ctx.mainView)
 		if *ctx.isSplitView {
 			ctx.app.SetFocus(ctx.splitViewFlex)
 		} else {
@@ -377,6 +377,6 @@ func showDefinitionPicker(ctx *DiffViewContext, defs []git.Location, title, word
 	pages := tview.NewPages().
 		AddPage("main", ctx.mainView, true, true).
 		AddPage("definitions", modal, true, true)
-	ctx.app.SetRoot(pages, true)
+	setRoot(ctx.app, pages)
 	ctx.app.SetFocus(list)
 }

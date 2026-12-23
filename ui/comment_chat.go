@@ -14,6 +14,9 @@ import (
 // as they are now, as Claude Code answers
 var commentChatRefresh func()
 
+// commentChatHistory is the exchange shown in the chat last opened
+var commentChatHistory *tview.TextView
+
 // commentChatDrafts keeps, by comment, the reply left unsent when its chat
 // was closed, for the chat to open with again
 var commentChatDrafts = map[string]string{}
@@ -46,7 +49,7 @@ func commentChatText(c comments.Comment) string {
 	}
 	switch c.Status {
 	case comments.StatusInProgress:
-		b.WriteString("\n[gold]Claude Code is answering...[-]\n")
+		b.WriteString("\n[gold]" + answeringMark + " Claude Code is answering...[-]\n")
 	case comments.StatusPending:
 		b.WriteString("\n[gray]Waiting for /giff in Claude Code, in this repository[-]\n")
 	}
@@ -83,6 +86,7 @@ func showCommentChat(ctx *DiffViewContext, id string) {
 
 	history := tview.NewTextView().SetDynamicColors(true).SetWrap(true).SetWordWrap(true)
 	history.SetBackgroundColor(background)
+	commentChatHistory = history
 
 	input := tview.NewTextArea()
 	pasteAtOnce(ctx.app, input)

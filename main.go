@@ -140,6 +140,7 @@ func main() {
 
 	initialView := ui.RootEditor(app, stagedFiles, modifiedFiles, untrackedFiles, repoPath, watch && !noWatch, initialFile, externalFile)
 	app.SetRoot(initialView, true)
+	ui.EnableMouse(app, initialView)
 
 	// Run the application only once in main
 	if err := app.Run(); err != nil {

@@ -1330,10 +1330,10 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 			}
 			// Create Git Log View
 			gitLogView := NewGitLogView(ctx.app, ctx.repoRoot, func() {
-				ctx.app.SetRoot(ctx.mainView, true)
+				setRoot(ctx.app, ctx.mainView)
 				ctx.app.SetFocus(ctx.fileListView)
 			})
-			ctx.app.SetRoot(gitLogView.GetView(), true)
+			setRoot(ctx.app, gitLogView.GetView())
 			return nil
 		case tcell.KeyRune:
 			switch keyRune(event) {
