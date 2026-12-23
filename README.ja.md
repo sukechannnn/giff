@@ -1,5 +1,5 @@
 <p align="center">
-<img src="./docs/images/giff_icon.svg" width="120" alt="giff">
+<img src="./docs/images/giff_icon.png" width="120" alt="giff">
 </p>
 
 # giff
