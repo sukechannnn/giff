@@ -18,13 +18,14 @@ const branchPickerRows = 16
 // branchLabel is how the picker lists b: its name, its pull request, and
 // where it is on the chain of bases of the current branch
 func branchLabel(b git.Branch) string {
-	// The branches of the issue the current one works on stand out
+	// The branches of the issue the current one works on stand out, with a
+	// line rather than the dot that tells of comments
 	label := "  " + tview.Escape(b.Name)
 	switch {
 	case b.Current:
-		label = "[#8a6d00]●[-] " + tview.Escape(b.Name)
+		label = "[steelblue]┃[-] " + tview.Escape(b.Name)
 	case b.SameIssue:
-		label = "[gold]●[-] " + tview.Escape(b.Name)
+		label = "[deepskyblue]┃[-] " + tview.Escape(b.Name)
 	}
 	if b.PR != nil {
 		label += fmt.Sprintf("  [%s]#%d[-] %s%s", util.FileListTitleColor, b.PR.Number, pullRequestState(*b.PR), tview.Escape(b.PR.Title))
@@ -290,7 +291,7 @@ func showBranchPicker(app *tview.Application, repoRoot string, mainView, focusBa
 			}
 		}
 		if same > 0 {
-			title += fmt.Sprintf("  [gold]● %d more of issue #%d[-]", same, issue)
+			title += fmt.Sprintf("  [deepskyblue]┃ %d more of issue #%d[-]", same, issue)
 		}
 		if loading {
 			title += "  [gray]updating PRs...[-]"
