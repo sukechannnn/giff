@@ -1,12 +1,10 @@
 <p align="center">
-<br><br><br>
 <img src="./docs/images/giff_icon.png" width="120" alt="giff">
-<br><br><br>
 </p>
 
 # giff
 
-English | [日本語](./README.ja.md)
+English | [日本語](https://github.com/sukechannnn/giff/blob/main/README.ja.md)
 
 **Leave a question on a line of the diff, and Claude Code answers it right there.**
 
