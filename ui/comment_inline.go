@@ -73,6 +73,7 @@ func refreshCommentPanes() {
 		seen[ctx] = true
 		redrawPaneAsIs(ctx)
 	}
+	refreshCommentLists()
 	if commentChatRefresh != nil {
 		commentChatRefresh()
 	}

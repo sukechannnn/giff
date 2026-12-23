@@ -155,6 +155,7 @@ func showCommentChat(ctx *DiffViewContext, id string) {
 				ctx.updateGlobalStatus("Failed to send the reply: "+err.Error(), "tomato")
 				return nil
 			}
+			refreshCommentLists()
 			input.SetText("", false)
 			render()
 			history.ScrollToEnd()

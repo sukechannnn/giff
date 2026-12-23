@@ -440,7 +440,11 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		if isFileBrowserMode {
 			currentRow, currentCol := fileListView.GetScrollOffset()
 			fileListView.Clear()
-			fileListView.SetText(buildBrowserContent(leftPaneFocused && !browserFilterMode))
+			content := buildBrowserContent(leftPaneFocused && !browserFilterMode)
+			if browserRoot == repoRoot {
+				content = markCommentedFiles(content, repoRoot, fileList, lineNumberMap)
+			}
+			fileListView.SetText(content)
 			scrollToSelection(currentRow, currentCol)
 			return
 		}
@@ -456,7 +460,8 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		}
 
 		fileListView.Clear()
-		fileListView.SetText(buildFileListContent(leftPaneFocused && !fileFilterMode))
+		content := buildFileListContent(leftPaneFocused && !fileFilterMode)
+		fileListView.SetText(markCommentedFiles(content, repoRoot, fileList, lineNumberMap))
 
 		// Scroll position handling
 		if shouldPreserveScroll {

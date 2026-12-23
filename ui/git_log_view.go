@@ -732,7 +732,8 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 		}
 
 		fileListView.Clear()
-		fileListView.SetText(buildFileListContent(leftPaneFocused))
+		content := buildFileListContent(leftPaneFocused)
+		fileListView.SetText(markCommentedFiles(content, repoRoot, fileList, lineNumberMap))
 
 		if shouldPreserveScroll {
 			fileListView.ScrollTo(currentRow, currentCol)

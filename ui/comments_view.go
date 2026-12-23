@@ -141,6 +141,7 @@ func addComment(ctx *DiffViewContext) {
 			ctx.updateGlobalStatus("Failed to save the comment: "+err.Error(), "tomato")
 			return
 		}
+		refreshCommentLists()
 		*ctx.isSelecting = false
 		*ctx.selectStart, *ctx.selectEnd = -1, -1
 		// The comment stays open under its lines, as it was written there
@@ -182,6 +183,7 @@ func replyToComment(ctx *DiffViewContext, c comments.Comment) {
 			ctx.updateGlobalStatus("Failed to send the reply: "+err.Error(), "tomato")
 			return
 		}
+		refreshCommentLists()
 		delete(commentChatDrafts, c.ID)
 		ctx.updateGlobalStatus("Replied on "+tview.Escape(c.Location())+": the answer shows here  i:reply  I:chat", "forestgreen")
 	}, func(draft string) {
@@ -229,6 +231,7 @@ func deleteCommentAtCursor(ctx *DiffViewContext) {
 		ctx.updateGlobalStatus("Failed to delete the comment: "+err.Error(), "tomato")
 		return
 	}
+	refreshCommentLists()
 	redrawDiffPane(ctx)
 	ctx.updateGlobalStatus("Deleted the comment on "+tview.Escape(c.Location()), "forestgreen")
 }
@@ -478,6 +481,7 @@ func showComments(ctx *DiffViewContext) {
 				ctx.updateGlobalStatus("Failed to delete the comment: "+err.Error(), "tomato")
 				return nil
 			}
+			refreshCommentLists()
 			list = append(list[:i], list[i+1:]...)
 			if len(list) == 0 {
 				closeModal(ctx, focus)
