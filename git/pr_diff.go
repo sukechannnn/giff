@@ -1,10 +1,13 @@
 package git
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // PRBaseRef returns the ref the current branch's pull request is compared
@@ -45,6 +48,39 @@ func ghPRBaseBranch(repoRoot string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(output))
+}
+
+// FetchBase brings base, as PRBaseRef returns it, up to date with the remote.
+// Behind it, the diff of a branch that has a newer base in it, merged or
+// rebased onto, also shows what came into the base since.
+// It never asks for a password, and gives up when timeout has passed.
+func FetchBase(repoRoot, base string, timeout time.Duration) error {
+	branch, ok := strings.CutPrefix(base, "origin/")
+	if !ok {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--recurse-submodules=no",
+		"origin", "+refs/heads/"+branch+":refs/remotes/origin/"+branch)
+	cmd.Dir = repoRoot
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if os.Getenv("GIT_SSH_COMMAND") == "" && os.Getenv("GIT_SSH") == "" {
+		if output, _ := gitConfig(repoRoot, "core.sshCommand"); output == "" {
+			cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
+		}
+	}
+	// What it started may hold the output open after it is killed
+	cmd.WaitDelay = time.Second
+	return cmd.Run()
+}
+
+// gitConfig returns the value of key in the configuration of the repository
+func gitConfig(repoRoot, key string) (string, error) {
+	cmd := exec.Command("git", "config", "--get", key)
+	cmd.Dir = repoRoot
+	output, err := cmd.Output()
+	return strings.TrimSpace(string(output)), err
 }
 
 func refExists(ref string, repoRoot string) bool {

@@ -877,6 +877,10 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		})
 	}
 
+	// baseFetchWait is how long the pull request diff waits for its base to be
+	// brought up to date before it shows with what there is
+	const baseFetchWait = 5 * time.Second
+
 	// Pull request diff callback ('pr', shared between diff view and file list):
 	// shows the branch's changes as GitHub does, for when they are already
 	// committed and pushed and no longer show up as local changes
@@ -930,6 +934,8 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 			base, err := git.PRBaseRef(repoRoot)
 			var output string
 			if err == nil {
+				// Offline, the base is as it was last fetched
+				_ = git.FetchBase(repoRoot, base, baseFetchWait)
 				output, err = git.GetPRChangedFiles(base, repoRoot)
 			}
 			app.QueueUpdateDraw(func() {
@@ -995,16 +1001,40 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 			// is switched to outside giff
 			openedOn := git.CurrentBranch(repoRoot)
 			base, err := git.PRBaseRef(repoRoot)
-			mergeBase := ""
 			if err == nil {
-				mergeBase, err = git.MergeBase(repoRoot, base)
+				fetched := make(chan struct{})
+				go func() {
+					_ = git.FetchBase(repoRoot, base, time.Minute)
+					close(fetched)
+				}()
+				// The view opens with the base as it was last fetched, and
+				// its reload follows once this is in. After a switch, it
+				// waits a little rather than show files of other branches.
+				if quiet {
+					select {
+					case <-fetched:
+					case <-time.After(baseFetchWait):
+					}
+				}
 			}
-			// The untracked files, which git diff does not know: read from
-			// the reload as well, off the UI goroutine
+			// Where the branch forked off, and the untracked files, which git
+			// diff does not know: read from the reload as well, off the UI
+			// goroutine
 			var mu sync.Mutex
+			forkedAt := ""
 			untracked := map[string]bool{}
+			mergeBase := func() string {
+				mu.Lock()
+				defer mu.Unlock()
+				return forkedAt
+			}
 			listFiles := func() ([]FileEntry, error) {
-				output, others, err := git.GetLinkedChangedFiles(mergeBase, repoRoot)
+				// It moves as the base is fetched, merged or rebased onto
+				fork, err := git.MergeBase(repoRoot, base)
+				if err != nil {
+					return nil, err
+				}
+				output, others, err := git.GetLinkedChangedFiles(fork, repoRoot)
 				if err != nil {
 					return nil, err
 				}
@@ -1015,7 +1045,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 					files = append(files, FileEntry{Path: path, StageStatus: "commit", ChangeStatus: "added"})
 				}
 				mu.Lock()
-				untracked = set
+				forkedAt, untracked = fork, set
 				mu.Unlock()
 				return files, nil
 			}
@@ -1043,7 +1073,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 				linkedView := tview.NewFlex()
 				showReadOnlyDiff(app, linkedView, repoRoot, "PR + local: "+base, "PR + local", "PR diff "+base+" with the local changes", true, files, func(opts []string, paths ...string) []string {
 					extra := append(append([]string{}, opts...), "--")
-					return git.LinkedDiffArgs(mergeBase, append(extra, paths...)...)
+					return git.LinkedDiffArgs(mergeBase(), append(extra, paths...)...)
 				}, listFiles, func(leave func()) {
 					// The linked diff of the branch switched to
 					switchBranchIn(linkedView, func() {
@@ -1060,7 +1090,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 					},
 					untracked: isUntracked,
 					localChange: func(path string) git.LocalChange {
-						return git.LocalChanges(repoRoot, mergeBase, git.PushedCommit(repoRoot), path, isUntracked(path))
+						return git.LocalChanges(repoRoot, mergeBase(), git.PushedCommit(repoRoot), path, isUntracked(path))
 					},
 				}, browseFiles(linkedView), func() {
 					if reopening {
