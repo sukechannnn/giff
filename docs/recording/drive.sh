@@ -24,6 +24,9 @@ caption "What does FindUses do? Jump to its definition"
 key "/" "search" 0.3 /
 type_text "FindUses"
 key "Enter" "search" 0.8 Enter
+key "Ctrl+E" "scroll" 0
+t send-keys -N 10 C-e # at once: each step would weigh on the GIF
+sleep 0.6
 key "]" "pick a word" 0.8 ] ] ] ]
 key "go" "go to its definition" 2.5 g o
 key "Ctrl+O" "back" 1.2 C-o
@@ -32,6 +35,9 @@ caption "Something to ask? Leave it to Claude Code, right on the line"
 key "/" "search" 0.3 /
 type_text "what :="
 key "Enter" "search" 0.8 Enter
+key "Ctrl+E" "scroll" 0
+t send-keys -N 10 C-e # at once: each step would weigh on the GIF
+sleep 0.6
 key "i" "ask Claude Code" 0.6 i
 type_text "Can this use our plural() helper?"
 sleep 0.6

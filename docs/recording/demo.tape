@@ -24,7 +24,7 @@ Sleep 2.2s
 Show
 
 # drive.sh presses the keys
-Sleep 33s
+Sleep 36s
 Hide
 Type "q"
 Sleep 500ms
