@@ -364,7 +364,7 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 			wordKey := event.Key() == tcell.KeyEsc ||
 				event.Key() == tcell.KeyCtrlE || event.Key() == tcell.KeyCtrlY ||
 				event.Key() == tcell.KeyCtrlD || event.Key() == tcell.KeyCtrlU ||
-				event.Key() == tcell.KeyCtrlN || event.Key() == tcell.KeyCtrlP ||
+				event.Key() == tcell.KeyCtrlF || event.Key() == tcell.KeyCtrlB ||
 				event.Key() == tcell.KeyPgDn || event.Key() == tcell.KeyPgUp ||
 				(event.Key() == tcell.KeyRune && (keyRune(event) == 'n' || keyRune(event) == 'N' ||
 					keyRune(event) == ']' || keyRune(event) == '[' || (keyRune(event) == 'g' && !gPending)))
@@ -478,12 +478,12 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 			// Ctrl+U: scroll up half a page
 			scrollRowsKeepingWordCursor(ctx, -1, halfPageRows(ctx))
 			return nil
-		case tcell.KeyCtrlN, tcell.KeyPgDn:
-			// Ctrl+N / PgDn: scroll down a page
+		case tcell.KeyCtrlF, tcell.KeyPgDn:
+			// Ctrl+F / PgDn: scroll down a page
 			scrollRowsKeepingWordCursor(ctx, 1, fullPageRows(ctx))
 			return nil
-		case tcell.KeyCtrlP, tcell.KeyPgUp:
-			// Ctrl+P / PgUp: scroll up a page
+		case tcell.KeyCtrlB, tcell.KeyPgUp:
+			// Ctrl+B / PgUp: scroll up a page
 			scrollRowsKeepingWordCursor(ctx, -1, fullPageRows(ctx))
 			return nil
 		case tcell.KeyTab:

@@ -116,7 +116,7 @@ func TestPageKeysKeepTheWordCursor(t *testing.T) {
 	// does not list
 	keys := []*tcell.EventKey{
 		tcell.NewEventKey(tcell.KeyCtrlD, 0, tcell.ModCtrl),
-		tcell.NewEventKey(tcell.KeyCtrlN, 0, tcell.ModCtrl),
+		tcell.NewEventKey(tcell.KeyCtrlF, 0, tcell.ModCtrl),
 		tcell.NewEventKey(tcell.KeyPgDn, 0, tcell.ModNone),
 	}
 	for _, key := range keys {
@@ -137,7 +137,7 @@ func TestPageKeysScrollTheDiff(t *testing.T) {
 		key  tcell.Key
 		want int
 	}{
-		{tcell.KeyCtrlD, 5}, {tcell.KeyCtrlN, 8}, {tcell.KeyPgDn, 8},
+		{tcell.KeyCtrlD, 5}, {tcell.KeyCtrlF, 8}, {tcell.KeyPgDn, 8},
 	} {
 		ctx := pagingContext()
 		SetupDiffViewKeyBindings(ctx)
@@ -145,7 +145,7 @@ func TestPageKeysScrollTheDiff(t *testing.T) {
 		if *ctx.cursorY != tc.want || scrollTop(ctx) != tc.want {
 			t.Errorf("key %v: cursor %d, top %d; want both %d", tc.key, *ctx.cursorY, scrollTop(ctx), tc.want)
 		}
-		ctx.diffView.GetInputCapture()(tcell.NewEventKey(map[tcell.Key]tcell.Key{tcell.KeyCtrlD: tcell.KeyCtrlU, tcell.KeyCtrlN: tcell.KeyCtrlP, tcell.KeyPgDn: tcell.KeyPgUp}[tc.key], 0, tcell.ModNone))
+		ctx.diffView.GetInputCapture()(tcell.NewEventKey(map[tcell.Key]tcell.Key{tcell.KeyCtrlD: tcell.KeyCtrlU, tcell.KeyCtrlF: tcell.KeyCtrlB, tcell.KeyPgDn: tcell.KeyPgUp}[tc.key], 0, tcell.ModNone))
 		// The cursor, left on the first page's last rows, stays
 		if *ctx.cursorY != tc.want || scrollTop(ctx) != 0 {
 			t.Errorf("key %v and back: cursor %d, top %d; want %d, 0", tc.key, *ctx.cursorY, scrollTop(ctx), tc.want)

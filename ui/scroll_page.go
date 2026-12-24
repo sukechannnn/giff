@@ -17,8 +17,8 @@ func scrollViews(ctx *DiffViewContext) []*tview.TextView {
 	return []*tview.TextView{ctx.diffView}
 }
 
-// halfPageRows and fullPageRows are how far Ctrl+D / Ctrl+U and Ctrl+N / Ctrl+P (PgDn / PgUp)
-// go: a full page keeps two rows of the last page in view, as Vim's Ctrl+F
+// halfPageRows and fullPageRows are how far Ctrl+D / Ctrl+U and Ctrl+F / Ctrl+B (PgDn / PgUp)
+// go: a full page keeps two rows of the last page in view, as in Vim
 func halfPageRows(ctx *DiffViewContext) int { return max(paneHeight(ctx)/2, 1) }
 func fullPageRows(ctx *DiffViewContext) int { return max(paneHeight(ctx)-2, 1) }
 
