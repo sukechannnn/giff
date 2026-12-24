@@ -128,6 +128,8 @@ To have Claude Code answer, install its skill once with `giff comment install-sk
 | `Ctrl+B` | In the file browser, show / hide the blame |
 | `Ctrl+F` | Filter files by name (the focus goes to the file list) |
 | `Ctrl+E` / `Ctrl+Y` | Scroll |
+| `Ctrl+D` / `Ctrl+U` | Scroll half a page down / up |
+| `Ctrl+N` / `Ctrl+P` (`PgDn` / `PgUp`) | Scroll a page down / up |
 | `Esc` | Back to file list |
 | Mouse drag | Copy the text dragged over, within the pane or the comment it starts in: no line numbers, borders or file list, and wrapped lines joined. Hold `Shift` (`Option` in iTerm2) to select with the terminal instead |
 | `q` | Quit |
