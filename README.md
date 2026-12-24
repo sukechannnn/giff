@@ -13,7 +13,7 @@ English | [日本語](https://github.com/sukechannnn/giff/blob/main/README.ja.md
 ![giff demo](./docs/images/demo.gif)
 
 - **Ask on the line** — `i` leaves a question or a request on a line. Claude Code, waiting with `/giff`, answers under it and changes the code when you ask for that. Reply there to go on. ([Asking Claude Code](#asking-claude-code))
-- **Follow the code** — `go` jumps from the diff to the definition of a word, and from a definition to its uses. `f` opens the whole file among those of the repository, and `Ctrl+B` there shows its blame. ([Jump to definition](./docs/definition-jump.md))
+- **Follow the code** — `go` jumps from the diff to the definition of a word, and from a definition to its uses. `f` opens the whole file among those of the repository, and `B` there shows its blame. ([Jump to definition](./docs/definition-jump.md))
 - **From local changes to the pull request** — `pr` shows the diff of the pull request, and `ppr` that with your local changes on top, the lines not pushed yet marked. `b` lists the branches with the state of their pull requests, to switch to one.
 - **Live** — the diff follows the files as you or Claude Code edit them.
 
@@ -78,8 +78,8 @@ To have Claude Code answer, install its skill once with `giff comment install-sk
 | `w` | Hide whitespace |
 | `W` | Wrap the lines that run off the right edge of the diff (again to turn it off) |
 | `/` / `Ctrl+G` | Grep the diffs (narrows the list to files with matching changed lines; in the file browser, files with matching lines). With no match the grep is dropped |
-| `Ctrl+F` | Filter files by name (globs, and comma separated lists) |
-| `!` | Hide files by path — the inverse of `Ctrl+F`, e.g. `generated,node_modules` |
+| `Ctrl+P` | Filter files by name (globs, and comma separated lists) |
+| `!` | Hide files by path — the inverse of `Ctrl+P`, e.g. `generated,node_modules` |
 | `v` | Open in `$EDITOR`, which may have options, as in `code --wait` (at the current hit while a `/` grep is active) |
 | `n` / `N` | Next / prev grep hit (while a `/` grep is active) |
 | `Ctrl+L` | Git log: the commits of the pull request of the branch (those its base branch does not have), or the whole log when there are none |
@@ -87,7 +87,7 @@ To have Claude Code answer, install its skill once with `giff comment install-sk
 | `ppr` | PR + local diff — the pull request diff and the local changes as one, from where the branch forked off its base up to the working tree; the lines not pushed yet are marked `┃`, and it follows the files as they change |
 | `b` | Switch branches — the local branches and those of the open pull requests, with their titles and what became of them: draft, approved, merged... (first the other branches of the issue the current one works on, by the number in their names as in `fix/1234-short-name`, marked `┃`; then the bases of the current branch's pull request and the default branch; the others follow in four groups — the branches of your own pull requests, your branches without one, the branches of others' pull requests, and others' branches without one — those with a pull request in the order the pull requests were opened, those without the newest branch first; an open pull request's branch is checked out up to date with `gh pr checkout`; `y` copies the name of the branch under the cursor, and `o` opens its pull request in the browser). It works in the file browser (`f`) and the PR diff (`pr`) too, which then shows the pull request diff of the branch switched to |
 | `o` | Open the pull request of the branch checked out in the browser, or the branch on GitHub when it has none yet (with the GitHub CLI; works in every view) |
-| `Ctrl+B` | In the file browser (`f`), show or hide the blame: the commit that last changed each line on its left, and the one of the cursor's line in the status bar |
+| `B` | In the file browser (`f`), show or hide the blame: the commit that last changed each line on its left, and the one of the cursor's line in the status bar |
 | `f` | File browser — the files of the repository, those Git does not track in gray (ignored ones included), opened at the file under the cursor (`f` again or `Esc` returns to the diffs) |
 | `.` | In the file browser, hide or show what Git does not track. A directory with nothing tracked in it, such as `node_modules/` or a `tmp/` directory, is listed closed and read only when it is opened, so the list stays as fast. The grep (`/`, `Ctrl+G`) and the jump to a definition (`go`) leave these files out |
 | `I` | The comments left with `i` in the diff view and their answers |
@@ -125,8 +125,8 @@ To have Claude Code answer, install its skill once with `giff comment install-sk
 | `ppr` | PR + local diff — the pull request diff and the local changes as one, from where the branch forked off its base up to the working tree; the lines not pushed yet are marked `┃`, and it follows the files as they change |
 | `b` | Switch branches |
 | `o` | Open the branch's pull request in the browser (the branch on GitHub when it has none) |
-| `Ctrl+B` | In the file browser, show / hide the blame |
-| `Ctrl+F` | Filter files by name (the focus goes to the file list) |
+| `B` | In the file browser, show / hide the blame |
+| `Ctrl+P` | Filter files by name (the focus goes to the file list) |
 | `Ctrl+E` / `Ctrl+Y` | Scroll |
 | `Esc` | Back to file list |
 | Mouse drag | Copy the text dragged over, within the pane or the comment it starts in: no line numbers, borders or file list, and wrapped lines joined. Hold `Shift` (`Option` in iTerm2) to select with the terminal instead |

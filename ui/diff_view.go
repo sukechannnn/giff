@@ -87,9 +87,9 @@ type DiffViewContext struct {
 	reload                 func()          // if non-nil, 'r' re-reads a read-only diff that can change
 	toggleFileView         func()          // if non-nil, 'f' switches between the diff and the whole file
 	switchBranch           func()          // if non-nil, 'b' lists the branches to switch to
-	toggleBlame            func()          // if non-nil, Ctrl+B shows or hides the blame of the file browser
+	toggleBlame            func()          // if non-nil, B shows or hides the blame of the file browser
 	leaveFileView          func() bool     // if non-nil, Esc leaves the whole file shown with 'f' for the diff, false when the diff is shown
-	filterFiles            func()          // if non-nil, Ctrl+F filters the file list by name from the diff pane
+	filterFiles            func()          // if non-nil, Ctrl+P filters the file list by name from the diff pane
 	grepDiffs              func(string)    // if non-nil, Ctrl+G greps every diff as '/' in the file list does: for the word of the word cursor, or "" for one to type
 	restoreStatus          func()          // if non-nil, restores this view's status instead of the main view's
 	resizeFileList         func(delta int) // resize file list width
@@ -420,7 +420,7 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 			*ctx.selectEnd = -1
 			focusFileList(ctx)
 			return nil
-		case tcell.KeyCtrlF:
+		case tcell.KeyCtrlP:
 			// The filter is typed into the file list, so the focus goes there
 			if ctx.filterFiles == nil {
 				return nil
@@ -445,12 +445,6 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 		case tcell.KeyCtrlL:
 			// Ctrl+L: copy the path and line, as Shift+L
 			copyLineReference(ctx)
-			return nil
-		case tcell.KeyCtrlB:
-			// Ctrl+B: the blame, in the file browser
-			if ctx.toggleBlame != nil {
-				ctx.toggleBlame()
-			}
 			return nil
 		case tcell.KeyCtrlO:
 			// Ctrl+O: back to where go was pressed
@@ -560,6 +554,12 @@ func SetupDiffViewKeyBindings(ctx *DiffViewContext) {
 			case 'b':
 				if ctx.switchBranch != nil {
 					ctx.switchBranch()
+				}
+				return nil
+			case 'B':
+				// Shift+B: the blame, in the file browser
+				if ctx.toggleBlame != nil {
+					ctx.toggleBlame()
 				}
 				return nil
 			case 'o':

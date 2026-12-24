@@ -17,8 +17,8 @@ import (
 // Saved cursor information
 // globalStatusView defined globally
 var globalStatusView *tview.TextView
-var fileListKeyMessage = "Tab:file  gg/G:top/end  H/L:dir  s:split  w:ws  W:wrap  /,C-g:grep  !:hide  C-f:filter  v:editor  C-l:log  pr:PR diff  ppr:PR + local  b:branch  o:open PR  I:comments  t:terminal  Y:copy  C-e/C-y:scroll  Enter:switch  q:quit"
-var diffViewKeyMessage = "V:select  g/G:top/end  /:search  C-g:grep all  ]/[:word  go:definition  C-o/C-i:back/forward  i:ask Claude/reply  I:chat/comments  e:fold  s:split  w:ws  W:wrap  v:editor  y:yank  Y:copy path  L,C-l:copy path:line  f:whole file  pr:PR diff  ppr:PR + local  b:branch  o:open PR  C-f:filter  C-e/C-y:scroll  Esc:back  q:quit"
+var fileListKeyMessage = "Tab:file  gg/G:top/end  H/L:dir  s:split  w:ws  W:wrap  /,C-g:grep  !:hide  C-p:filter  v:editor  C-l:log  pr:PR diff  ppr:PR + local  b:branch  o:open PR  I:comments  t:terminal  Y:copy  C-e/C-y:scroll  Enter:switch  q:quit"
+var diffViewKeyMessage = "V:select  g/G:top/end  /:search  C-g:grep all  ]/[:word  go:definition  C-o/C-i:back/forward  i:ask Claude/reply  I:chat/comments  e:fold  s:split  w:ws  W:wrap  v:editor  y:yank  Y:copy path  L,C-l:copy path:line  f:whole file  pr:PR diff  ppr:PR + local  b:branch  o:open PR  C-p:filter  C-e/C-y:scroll  Esc:back  q:quit"
 
 // restoreStatusFunc is called to restore the default status message (set by SetupRootEditor)
 var restoreStatusFunc func()
@@ -1995,7 +1995,7 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 		if blameShown {
 			// Commits made since the last time change the blame of the same content
 			blameCache = map[string]blameResult{}
-			updateGlobalStatus("Blame shown  C-b:hide", "forestgreen")
+			updateGlobalStatus("Blame shown  B:hide", "forestgreen")
 		} else {
 			updateGlobalStatus("Blame hidden", "forestgreen")
 		}
@@ -2003,10 +2003,10 @@ func RootEditor(app *tview.Application, stagedFiles, modifiedFiles, untrackedFil
 			redrawBrowserFile(currentDiffText)
 		}
 	}
-	// Ctrl+B shows the blame in the file browser
+	// B shows the blame in the file browser
 	blameInBrowser := func() {
 		if !isFileBrowserMode {
-			updateGlobalStatus("The blame shows in the file browser: f, then Ctrl+B", "tomato")
+			updateGlobalStatus("The blame shows in the file browser: f, then B", "tomato")
 			return
 		}
 		toggleBlame()

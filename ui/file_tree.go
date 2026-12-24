@@ -257,7 +257,7 @@ func moveFileListToFile(ctx *FileListKeyContext, direction int) {
 type filterInputKind int
 
 const (
-	filterInputFileName filterInputKind = iota // Ctrl+F, keeps matching files
+	filterInputFileName filterInputKind = iota // Ctrl+P, keeps matching files
 	filterInputDiffGrep                        // '/', keeps files with matching changed lines, or in the file browser matching lines
 	filterInputExclude                         // '!', drops matching files
 )
@@ -732,7 +732,7 @@ type FileListKeyContext struct {
 	keepCollapsed     func(path string) bool
 	showComments      func()          // if non-nil, 'I' lists the comments left with 'i'
 	switchBranch      func()          // if non-nil, 'b' lists the branches to switch to
-	toggleBlame       func()          // if non-nil, Ctrl+B shows or hides the blame of the file browser
+	toggleBlame       func()          // if non-nil, B shows or hides the blame of the file browser
 	isFileBrowserMode *bool           // pointer to file browser mode flag
 	resizeFileList    func(delta int) // resize file list width
 }
@@ -779,7 +779,7 @@ func fileExcludeActive(ctx *FileListKeyContext) bool {
 }
 
 // applyFileExclude hides every file whose path matches the pattern — the
-// inverse of the Ctrl+F filter, for dropping generated code from the list. The
+// inverse of the Ctrl+P filter, for dropping generated code from the list. The
 // cursor stays where it is unless the file it was on is one of the hidden ones.
 func applyFileExclude(ctx *FileListKeyContext) {
 	if ctx.excludeQuery == nil {
@@ -1192,12 +1192,6 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 		case tcell.KeyRight:
 			handleFileListRight(ctx)
 			return nil
-		case tcell.KeyCtrlB:
-			// Ctrl+B: the blame, in the file browser
-			if ctx.toggleBlame != nil {
-				ctx.toggleBlame()
-			}
-			return nil
 		case tcell.KeyCtrlO:
 			// Ctrl+O: back to where go was pressed, in the diff pane
 			jumpFromFileList(ctx, -1)
@@ -1316,8 +1310,8 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 				startFilterInput(ctx, filterInputDiffGrep)
 			}
 			return nil
-		case tcell.KeyCtrlF:
-			// Ctrl+F filters by file name; '/' greps the diff contents.
+		case tcell.KeyCtrlP:
+			// Ctrl+P filters by file name; '/' greps the diff contents.
 			startFilterInput(ctx, filterInputFileName)
 			return nil
 		case tcell.KeyCtrlL:
@@ -1355,6 +1349,12 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 			case 'b':
 				if ctx.switchBranch != nil {
 					ctx.switchBranch()
+				}
+				return nil
+			case 'B':
+				// Shift+B: the blame, in the file browser
+				if ctx.toggleBlame != nil {
+					ctx.toggleBlame()
 				}
 				return nil
 			case 'o':
@@ -1491,7 +1491,7 @@ func SetupFileListKeyBindings(ctx *FileListKeyContext) {
 				startFilterInput(ctx, kind)
 				return nil
 			case '!':
-				// Hide files by path, the inverse of the Ctrl+F filter.
+				// Hide files by path, the inverse of the Ctrl+P filter.
 				if ctx.excludeQuery != nil {
 					startFilterInput(ctx, filterInputExclude)
 				}

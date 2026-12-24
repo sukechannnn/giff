@@ -532,7 +532,7 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 		}
 	}
 
-	// shownFiles narrows files by the Ctrl+F filter, the '!' exclusion and the
+	// shownFiles narrows files by the Ctrl+P filter, the '!' exclusion and the
 	// '/' grep
 	shownFiles := func() []FileEntry {
 		if fileFilterQuery == "" && fileExcludeQuery == "" && diffGrepQuery == "" {
