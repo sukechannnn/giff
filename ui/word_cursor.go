@@ -278,8 +278,20 @@ func putWordCursorOnRow(ctx *DiffViewContext, row int) {
 // row follows the scroll, the word cursor goes along to the new row, and Enter
 // counts the next match from there.
 func scrollKeepingWordCursor(ctx *DiffViewContext, direction int) {
+	keepingWordCursor(ctx, func() { scrollDiffView(ctx, direction) })
+}
+
+// scrollRowsKeepingWordCursor is scrollKeepingWordCursor for scrollRows: the
+// half and full pages
+func scrollRowsKeepingWordCursor(ctx *DiffViewContext, direction, rows int) {
+	keepingWordCursor(ctx, func() { scrollRows(ctx, direction, rows) })
+}
+
+// keepingWordCursor runs scroll, then moves the word cursor to the cursor's
+// row if scroll took the cursor to another one
+func keepingWordCursor(ctx *DiffViewContext, scroll func()) {
 	active := wordCursorActive(ctx)
-	scrollDiffView(ctx, direction)
+	scroll()
 	if !active || ctx.wordRow == *ctx.cursorY {
 		return
 	}
