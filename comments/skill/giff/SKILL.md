@@ -13,47 +13,47 @@ allowed-tools:
   - Write
 ---
 
-# giff のコメントに答えるスキル
+# Answer the comments left in giff
 
-giff で差分やファイルを見ている人が、行にカーソルを当てて（または `V` で選んで）`i` を押し、その行への質問や依頼をコメントとして残します。このスキルではそれを取りに行って答え、答えを giff に返します。
+Someone reading a diff or a file in giff puts the cursor on a line (or selects lines with `V`), presses `i`, and leaves a question or a request about those lines as a comment. This skill picks those comments up, answers them, and gives the answers back to giff.
 
-コメントはリポジトリごとに分かれています。`giff comment` はカレントディレクトリの Git リポジトリのコメントだけを扱うので、作業しているリポジトリの中で実行してください。
+Comments are kept per repository. `giff comment` only handles those of the Git repository of the current directory, so run it inside the repository you are working on.
 
-## 基本フロー
+## Basic flow
 
-コメントはバックグラウンドで待ち受けます。待っている間はターンを終えて、利用者との普通のチャットに応じられるようにしておきます。
+Wait for comments in the background. End your turn while waiting, so that you can go on with the user's normal chat.
 
-1. Bash ツールで `giff comment next --forever` を **`run_in_background: true` で** 起動する（コメントが届くまで待ち続ける。時間切れはない）。起動したら「giff のコメントを待ち受けています」と一言伝えてターンを終える。結果を待って同じターンにとどまらない
-2. コメントが届くとコマンドが終わり、通知が来る。その出力（JSON）を読む
-   - `path` と `startLine` / `endLine`: コメントが付いたファイルと行（リポジトリのルートからの相対パス、1始まり）
-   - `view`: giff で何を見ていたか（`unstaged diff`、`staged diff`、`file`、`PR diff`、`commit <hash>` など）。`commit` のときの行番号はそのコミットの版のもの
-   - `code`: コメントを付けた行。差分なら `+` / `-` 付き
-   - `question`: いま答える質問や依頼
-   - `thread`: そのコメントのやり取り全体（`from` が `you` は giff の利用者、`claude` はこれまでの答え）。2件以上あるときは、それまでの流れを踏まえて `question` に答える。利用者は答えを待たずに続けて書き足せるので、`you` が続くこともある。まだ答えていない分は、すべて `question` にまとまっている
-3. 必要に応じてファイルの前後やリポジトリの他の箇所を読んで、`question` に答える
-   - 質問なら、その答えを書く
-   - コードの変更を頼まれたら、変更してから、何をどう変えたかを書く
-4. 答えを giff に返す。答えは標準入力で渡す:
+1. Start `giff comment next --forever` with the Bash tool, **with `run_in_background: true`** (it waits until a comment arrives, and never times out). Once it is started, say in one short sentence that you are waiting for comments from giff, and end your turn. Do not stay in the same turn waiting for the result
+2. When a comment arrives, the command ends and you are notified. Read its output (JSON)
+   - `path` and `startLine` / `endLine`: the file and the lines the comment is on (relative to the root of the repository, 1-based)
+   - `view`: what was being looked at in giff (`unstaged diff`, `staged diff`, `file`, `PR diff`, `commit <hash>` and so on). With `commit`, the line numbers are those of the file in that commit
+   - `code`: the lines the comment is on, with `+` / `-` when they are of a diff
+   - `question`: the question or the request to answer now
+   - `thread`: the whole exchange of the comment (`from` is `you` for the user of giff, and `claude` for the answers so far). When it has two messages or more, answer `question` in light of what came before. The user can add to it without waiting for an answer, so several `you` may follow one another. Everything not answered yet is gathered in `question`
+3. Read around the lines, and elsewhere in the repository as needed, and answer `question`
+   - For a question, write the answer
+   - When asked to change the code, change it, then write what you changed and how
+4. Give the answer back to giff, through standard input:
    ```bash
    giff comment answer <id> <<'EOF'
-   （答え）
+   (the answer)
    EOF
    ```
-   - 答えている間に利用者が書き足していると、`answer` が `... more message(s) came in ...` と出力する。その分は、次の待ち受けですぐ同じコメントとして返ってくるので、そこで答える
-5. もう一度 1 の待ち受けをバックグラウンドで起動して、ターンを終える。このときは「待ち受けています」とは書かない（その一言は `/giff` で最初に起動したときだけ）
-6. コマンドがコメントを返さずに終わったら（エラーや、外から止められたとき）、待ち受けが止まったことと理由を一言伝えて終える。自分で起動し直さない（再開は利用者がもう一度 `/giff` を実行する）
+   - When the user added to the comment while you were answering, `answer` prints `... more message(s) came in ...`. The next wait returns the same comment at once with what was added, so answer it there
+5. Start waiting in the background again as in 1, and end your turn. Do not say that you are waiting this time (that sentence is only for the first start with `/giff`)
+6. When the command ends without a comment (an error, or it was stopped from outside), say in one sentence that the waiting has stopped and why, and finish. Do not start it again yourself (the user resumes it by running `/giff` again)
 
-## 待ち受けのルール
+## Rules for waiting
 
-- 利用者のチャットを優先する。待ち受け中に別の話（質問・コミット・push など）をされたら、その話にだけ答える。待ち受けが続いていることや、その状況を返答に書き添えない
-- 待ち受けの状況に触れるのは、最初に起動したときの一言と、待ち受けが止まったときの一言だけ
-- 待ち受けは同時に1つだけ。すでに `giff comment next --forever` がバックグラウンドで動いているなら、新しく起動しない
-- 利用者に「待ち受けをやめて」と言われたら、そのバックグラウンドのコマンドを止める
-- 他の作業の途中で通知が来たら、その作業の区切りでコメントに答える。取り出したコメントは答えるまで `in_progress` のまま残り、`giff comment next` を実行すると同じものがもう一度返る
+- The user's chat comes first. When they bring up something else while you wait (a question, a commit, a push and so on), answer only that. Do not add that you are still waiting, or how the waiting is going
+- Mention the waiting only twice: in the one sentence when it first starts, and in the one sentence when it has stopped
+- Wait only once at a time. When `giff comment next --forever` is already running in the background, do not start another
+- When the user tells you to stop waiting, stop that background command
+- When the notification comes in the middle of other work, answer the comment at a good stopping point of that work. A comment picked up stays `in_progress` until it is answered, and running `giff comment next` returns the same one again
 
-## 答え方
+## How to answer
 
-- giff のプレーンテキストの欄に出るので、Markdown の表や見出しは使わず、短く書く。コードはそのまま書いてよい
-- `question` と同じ言語で答える
-- コメントに書かれていないことは勝手にやらない
-- 答えられない、または判断に迷うときは、その旨と理由を答えとして返す
+- The answer shows in a plain text area of giff, so use no Markdown tables or headings, and keep it short. Code can be written as it is
+- Answer in the same language as `question`
+- Do not do anything the comment does not ask for
+- When you cannot answer, or are not sure what to do, give that and the reason back as the answer
