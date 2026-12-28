@@ -463,6 +463,8 @@ func formatFileWithStatus(filename string, status string) string {
 		return filename + " " + "(-)"
 	case "modified":
 		return filename + " " + "(•)"
+	case "renamed":
+		return filename + " " + "(→)"
 	default:
 		return filename
 	}

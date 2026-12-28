@@ -45,10 +45,8 @@ func TestGetChangedFilesRenamedThenModified(t *testing.T) {
 		t.Fatalf("GetChangedFiles() error = %v", err)
 	}
 	wantStaged := []FileInfo{
-		{Path: "gone.tf", ChangeStatus: "deleted"},
-		{Path: "moved.tf", ChangeStatus: "added"},
-		{Path: "old.tf", ChangeStatus: "deleted"},
-		{Path: "new.tf", ChangeStatus: "added"},
+		{Path: "moved.tf", ChangeStatus: "renamed"},
+		{Path: "new.tf", ChangeStatus: "renamed"},
 	}
 	wantModified := []FileInfo{
 		{Path: "moved.tf", ChangeStatus: "deleted"},
@@ -107,7 +105,7 @@ func TestGetChangedFilesWithSpacesInTheirNames(t *testing.T) {
 		name      string
 		got, want []FileInfo
 	}{
-		{"staged", staged, []FileInfo{{Path: "old name.txt", ChangeStatus: "deleted"}, {Path: "x -> y.txt", ChangeStatus: "added"}}},
+		{"staged", staged, []FileInfo{{Path: "x -> y.txt", ChangeStatus: "renamed"}}},
 		{"modified", modified, []FileInfo{{Path: "a b.txt", ChangeStatus: "modified"}}},
 		{"untracked", untracked, []FileInfo{{Path: "new dir/日本 語.txt", ChangeStatus: "untracked"}, {Path: "new file.txt", ChangeStatus: "untracked"}}},
 	} {

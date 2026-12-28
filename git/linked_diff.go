@@ -162,9 +162,14 @@ func LocalChanges(repoRoot, mergeBase, pushed, path string, untracked bool) Loca
 	if pushed == "" {
 		pushed = mergeBase
 	}
-	_, c.added = hunkLineRanges(diff(pushed, "--", path))
+	paths := []string{"--", path}
+	if old := renamedSince(repoRoot, mergeBase, path); old != "" {
+		// Compared with the file it was, whichever name is pushed
+		paths = append(paths, old)
+	}
+	_, c.added = hunkLineRanges(diff(append([]string{pushed}, paths...)...))
 	if pushed != mergeBase {
-		c.pushed, _ = hunkLineRanges(diff(mergeBase, pushed, "--", path))
+		c.pushed, _ = hunkLineRanges(diff(append([]string{mergeBase, pushed}, paths...)...))
 	}
 	return c
 }

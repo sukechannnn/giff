@@ -506,13 +506,11 @@ func showReadOnlyDiff(app *tview.Application, host *tview.Flex, repoRoot string,
 		if ignoreWhitespace {
 			opts = append(opts, "-w")
 		}
-		cmd := exec.Command("git", diffArgs(opts, filePath)...)
-		cmd.Dir = repoRoot
-		output, err := cmd.CombinedOutput()
+		output, err := git.FileDiff(repoRoot, filePath, opts, diffArgs)
 		if err != nil {
 			return ""
 		}
-		text := strings.TrimLeft(string(output), "\n")
+		text := strings.TrimLeft(output, "\n")
 		if util.IsBinaryDiff(text) {
 			text = util.FormatBinaryNotice(filePath)
 		}

@@ -10,7 +10,7 @@ import (
 // FileInfo represents a file with its status
 type FileInfo struct {
 	Path         string
-	ChangeStatus string // "added", "deleted", "modified", "untracked"
+	ChangeStatus string // "added", "deleted", "modified", "renamed", "untracked"
 }
 
 // GetAllTrackedFiles returns all files tracked by git in the repository
@@ -91,20 +91,19 @@ func GetChangedFiles(repoPath string) ([]FileInfo, []FileInfo, []FileInfo, error
 
 		// The old name of a renamed or copied file is an entry of its own,
 		// after that of the new one
-		oldFile := ""
-		if strings.ContainsAny(line[:2], "RC") && i+1 < len(entries) {
+		if strings.ContainsAny(line[:2], "RC") {
 			i++
-			oldFile = entries[i]
 		}
 
 		// Handle rename and copy cases
 		if indexStatus == 'R' || indexStatus == 'C' {
 			newFile := filename
-			// Treat old file as deleted, new file as added
+			// A rename is one change, listed by the new name
+			status := "added"
 			if indexStatus == 'R' {
-				stagedFiles = append(stagedFiles, FileInfo{Path: oldFile, ChangeStatus: "deleted"})
+				status = "renamed"
 			}
-			stagedFiles = append(stagedFiles, FileInfo{Path: newFile, ChangeStatus: "added"})
+			stagedFiles = append(stagedFiles, FileInfo{Path: newFile, ChangeStatus: status})
 			// The new file can have changes of its own not staged yet (RM)
 			if worktreeStatus == 'D' {
 				modifiedFiles = append(modifiedFiles, FileInfo{Path: newFile, ChangeStatus: "deleted"})
@@ -113,8 +112,7 @@ func GetChangedFiles(repoPath string) ([]FileInfo, []FileInfo, []FileInfo, error
 			}
 		} else if worktreeStatus == 'R' {
 			// Unstaged rename
-			modifiedFiles = append(modifiedFiles, FileInfo{Path: oldFile, ChangeStatus: "deleted"})
-			modifiedFiles = append(modifiedFiles, FileInfo{Path: filename, ChangeStatus: "added"})
+			modifiedFiles = append(modifiedFiles, FileInfo{Path: filename, ChangeStatus: "renamed"})
 		} else if indexStatus == '?' && worktreeStatus == '?' {
 			// Untracked file
 			// Check if it is a directory
